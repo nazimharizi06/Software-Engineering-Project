@@ -15,7 +15,7 @@ class BackgroundAudio:
         self.current_track = None
         
     def play_for(self, stage):
-        track = TRACKS[stage]
+        track = TRACKS.get(stage, MUSIC_DIR / "scifi.mp3")
         if track == self.current_track:
             return
         

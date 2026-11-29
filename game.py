@@ -25,14 +25,8 @@ class Game:
         self.world = World()
 
         self.states = {
-            "campus": maps.Campus(
-                self.screen,
-                self.world.boards["campus"],
-            ),
-            "kunsela": maps.Kunsela(
-                self.screen,
-                self.world.boards["kunsela"],
-            ),
+            stage_id: maps.BoardView(self.screen, board)
+            for stage_id, board in self.world.boards.items()
         }
 
         self.selected = False
