@@ -1,24 +1,142 @@
 {
-  "Professor": {
+  "Professor 1": {
     "routes": [
       {
-        "id": "campus_kunsela_loop",
+        "id": "kunsela_through_route",
         "loop": "L",
         "tiles": [
-          "1", "5", "K16", "K17", "K18",
-          "K19", "K20", "8", "4", "3", "2"
+          "campus:1,3",
+          "kunsela_1:1,3",
+          "kunsela_1:2,3",
+          "kunsela_1:3,3",
+          "kunsela_1:4,3",
+          "kunsela_1:5,3",
+          "kunsela_1:6,3",
+          "kunsela_1:7,3",
+          "campus:6,3",
+          "campus:6,2",
+          "campus:6,1",
+          "campus:5,1",
+          "campus:4,1",
+          "campus:3,1",
+          "campus:2,1",
+          "campus:1,1",
+          "campus:1,2"
         ]
       }
     ]
   },
-  "TA1": {
+  "TA 1": {
     "routes": [
       {
-        "id": "kunsela_room_patrol",
+        "id": "kunsela_west_wing",
         "loop": "R",
         "tiles": [
-          "K9", "K10", "K11", "K18",
-          "K25", "K26", "K27"
+          "kunsela_2:2,3",
+          "kunsela_2:1,3",
+          "kunsela_2:0,3",
+          "kunsela_2:0,4",
+          "kunsela_2:1,4",
+          "kunsela_2:2,4"
+        ]
+      }
+    ]
+  },
+  "TA 2": {
+    "routes": [
+      {
+        "id": "donovan_computer_lab",
+        "loop": "R",
+        "tiles": [
+          "donovan_1:2,2",
+          "donovan_1:3,2",
+          "donovan_1:4,2",
+          "donovan_1:4,3",
+          "donovan_1:4,4",
+          "donovan_1:5,4"
+        ]
+      }
+    ]
+  },
+  "Professor 2": {
+    "routes": [
+      {
+        "id": "library_reading_room",
+        "loop": "R",
+        "tiles": [
+          "library_1:3,4",
+          "library_1:3,3",
+          "library_1:3,2",
+          "library_1:4,2",
+          "library_1:5,2",
+          "library_1:6,2",
+          "library_1:6,3"
+        ]
+      }
+    ]
+  },
+  "TA 3": {
+    "routes": [
+      {
+        "id": "student_center_club_office",
+        "loop": "R",
+        "tiles": [
+          "student_center_1:2,0",
+          "student_center_1:2,1",
+          "student_center_1:3,1",
+          "student_center_1:4,1"
+        ]
+      }
+    ]
+  },
+  "Professor 3": {
+    "routes": [
+      {
+        "id": "campus_center_dining",
+        "loop": "R",
+        "tiles": [
+          "campus_center_1:5,4",
+          "campus_center_1:5,3",
+          "campus_center_1:4,3",
+          "campus_center_1:4,2",
+          "campus_center_1:3,2",
+          "campus_center_1:2,2"
+        ]
+      }
+    ]
+  },
+  "TA 4": {
+    "routes": [
+      {
+        "id": "field_house_sideline",
+        "loop": "R",
+        "tiles": [
+          "field_house_1:4,3",
+          "field_house_1:5,3",
+          "field_house_1:6,3",
+          "field_house_1:6,4",
+          "field_house_1:7,4",
+          "field_house_1:8,4"
+        ]
+      }
+    ]
+  },
+  "Professor 4": {
+    "routes": [
+      {
+        "id": "central_campus_walk",
+        "loop": "R",
+        "tiles": [
+          "campus:7,3",
+          "campus:8,3",
+          "campus:9,3",
+          "campus:10,3",
+          "campus:11,3",
+          "campus:12,3",
+          "campus:13,3",
+          "campus:14,3",
+          "campus:15,3",
+          "campus:16,3"
         ]
       }
     ]

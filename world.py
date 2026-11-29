@@ -1,4 +1,4 @@
-from board import create_boards, resolve_move, EXITS
+from board import create_boards, resolve_move, EXITS, STAIRS
 from character import Character, NPC
 from route_config import load_npc_routes
 
@@ -14,7 +14,7 @@ class World:
         }
 
         self.players = [
-            Character("Player 1", "campus", "13"),
+            Character("Player 1", "campus", "campus:0,9"),
         ]
 
         config = load_npc_routes()
@@ -53,8 +53,7 @@ class World:
         """
         Map clicked tile IDs to resulting (stage, tile) positions.
 
-        Example: clicking campus tile 6 from tile 5 results
-        in ("kunsela", "K16").
+        For a door or stairs, the destination is the landing tile.
         """
         board = self.boards[character.stage_id]
         moves = {}
@@ -125,7 +124,8 @@ class World:
             stage_id = self.tile_stages[tile_id]
             tile = self.boards[stage_id].tiles[tile_id]
 
-            if tile.building or (stage_id, tile_id) in EXITS:
+            position = (stage_id, tile_id)
+            if tile.building or position in EXITS or position in STAIRS:
                 raise ValueError(
                     f"{npc.name}: use arrival positions in routes, "
                     f"not entrance/exit trigger tile {tile_id}"

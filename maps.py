@@ -1,13 +1,45 @@
 import pygame
-from board import EXITS
+from board import BUILDING_NAMES, ENTRANCES, EXITS, STAIRS
+
+# These NPCs use player-style markers for the presentation.
+PRESENTATION_NPC_MARKERS = {
+    "Professor 1": "#234c9e",
+    "TA 2": "#a12642",
+    "Professor 4": "#653b91",
+}
+
+SAMPLE_GAME_STATS = (
+    ("Tiles moved", "48"),
+    ("Buildings visited", "4 of 6"),
+    ("NPCs encountered", "6"),
+    ("Answer keys collected", "4"),
+    ("Encounter success rate", "67%"),
+    ("Times stopped", "2"),
+    ("Cards Played", "13"),
+    ("Answers Stolen", "3"),
+    ("Answers Given", "1"),
+)
+
 
 class BoardView:
     def __init__(self, display, board):
         self.display = display
         self.board = board
 
-        self.cell_size = 90
-        self.origin = (50, 110)
+        if board.stage_id == "campus":
+            self.origin = (50, 65)
+            self.cell_size = min(
+                46,
+                (display.get_width() - 100) // board.columns,
+                (display.get_height() - self.origin[1] - 70) // board.rows,
+            )
+        else:
+            self.origin = (50, 110)
+            self.cell_size = min(
+                90,
+                (720 - self.origin[0]) // board.columns,
+                (display.get_height() - self.origin[1] - 30) // board.rows,
+            )
 
         self.font = pygame.font.Font(None, 24)
         self.small_font = pygame.font.Font(None, 20)
@@ -29,6 +61,8 @@ class BoardView:
 
     def tile_at(self, position):
         for tile_id, rect in self.rects.items():
+            if self.board.tiles[tile_id].building and self.board.stage_id != "campus":
+                continue
             if rect.collidepoint(position):
                 return tile_id
 
@@ -71,52 +105,48 @@ class BoardView:
 
         return False
 
+    def draw_opening(self, start, end, color):
+        gap_start = tuple(round((2 * a + b) / 3) for a, b in zip(start, end))
+        gap_end = tuple(round((a + 2 * b) / 3) for a, b in zip(start, end))
+        pygame.draw.line(self.display, color, gap_start, gap_end, 5)
+
     def draw_boundaries(self):
+        stage = self.board.stage_id
         for tile_id, tile in self.board.tiles.items():
             rect = self.rects[tile_id]
-
-            for dx, dy in ((1, 0), (0, 1)):
+            sides = (
+                (-1, 0, rect.topleft, rect.bottomleft),
+                (1, 0, rect.topright, rect.bottomright),
+                (0, -1, rect.topleft, rect.topright),
+                (0, 1, rect.bottomleft, rect.bottomright),
+            )
+            exit_marked = False
+            for dx, dy, start, end in sides:
                 neighbor_id = self.board.positions.get(
                     (tile.column + dx, tile.row + dy)
                 )
-
-                if neighbor_id is None:
+                neighbor = self.board.tiles.get(neighbor_id)
+                if neighbor is None or neighbor.building:
+                    if tile.building:
+                        continue
+                    if stage == "campus" and neighbor is None:
+                        continue
+                    pygame.draw.line(self.display, "black", start, end, 4)
+                    entrance = (stage, tile_id, neighbor_id) in ENTRANCES
+                    interior_exit = (stage, tile_id) in EXITS and not exit_marked
+                    if entrance or interior_exit:
+                        self.draw_opening(start, end, "#57b879")
+                        exit_marked = True
                     continue
 
-                neighbor = self.board.tiles[neighbor_id]
-
-                if tile.building or neighbor.building:
+                if tile.building or dx < 0 or dy < 0 or tile.area == neighbor.area:
                     continue
-
-                if tile.area == neighbor.area:
-                    continue
-
-                if dx:
-                    start = rect.topright
-                    end = rect.bottomright
-                else:
-                    start = rect.bottomleft
-                    end = rect.bottomright
-
-                pygame.draw.line(
-                    self.display, "black", start, end, 6
-                )
-
-                if frozenset((tile_id, neighbor_id)) in self.board.doors:
-                    if dx:
-                        gap_start = (rect.right, rect.centery - 15)
-                        gap_end = (rect.right, rect.centery + 15)
-                    else:
-                        gap_start = (rect.centerx - 15, rect.bottom)
-                        gap_end = (rect.centerx + 15, rect.bottom)
-
-                    pygame.draw.line(
-                        self.display,
-                        "#57b879",
-                        gap_start,
-                        gap_end,
-                        7,
-                    )
+                pygame.draw.line(self.display, "black", start, end, 4)
+                edge = frozenset((tile_id, neighbor_id))
+                if edge in self.board.doors:
+                    self.draw_opening(start, end, "#57b879")
+                elif edge in self.board.windows:
+                    self.draw_opening(start, end, "#33c9e8")
 
     def draw(
         self,
@@ -129,37 +159,39 @@ class BoardView:
         legal_moves = legal_moves or {}
         visible_tiles = visible_tiles or set()
 
+        stage = self.board.stage_id
+        is_campus = stage == "campus"
+        if is_campus:
+            title = "Campus"
+        else:
+            building, floor = stage.rsplit("_", 1)
+            title = f"{building.replace('_', ' ').title()} | Floor {floor}"
+
         self.display.fill("#dadfe5")
 
         self.text(
-            f"{self.board.stage_id.title()} | "
+            f"{title} | "
             f"Turn {world.turn_number} | "
             f"Active: {world.active_player.name}",
             (50, 25),
         )
 
-        self.text(
-            "Click your black circle, then a highlighted tile.",
-            (50, 60),
+        room_colors = {"outside": "#90b97d", "Hallway": "#e3ded3"}
+        room_palette = ("#d6b7a4", "#a9c9d8", "#c7b3d9", "#dfd09f", "#abc8ba")
+        rooms = dict.fromkeys(
+            tile.area for tile in self.board.tiles.values()
+            if not tile.building and tile.area not in room_colors
+        )
+        room_colors.update(
+            (area, room_palette[index % len(room_palette)])
+            for index, area in enumerate(rooms)
         )
 
-        room_colors = {
-            "outside": "#90b97d",
-            "hallway": "#d8d4c9",
-            "northwest": "#d6b7a4",
-            "northeast": "#a9c9d8",
-            "southwest": "#c7b3d9",
-            "southeast": "#dfd09f",
-        }
-
         for tile_id, tile in self.board.tiles.items():
+            if tile.building and not is_campus:
+                continue
             rect = self.rects[tile_id]
-
-            color = (
-                "#9298a1"
-                if tile.building
-                else room_colors[tile.area]
-            )
+            color = "#9298a1" if tile.building else room_colors[tile.area]
 
             pygame.draw.rect(self.display, color, rect)
             pygame.draw.rect(self.display, "black", rect, 1)
@@ -196,25 +228,13 @@ class BoardView:
                     4,
                 )
 
-            self.text(
-                tile_id,
-                (rect.x + 6, rect.y + 5),
-                small=True,
-            )
-
-            if tile.building:
-                self.text(
-                    "Kunsela",
-                    (rect.x + 8, rect.y + 55),
-                    small=True,
-                )
-
-            if (self.board.stage_id, tile_id) in EXITS:
-                self.text(
-                    "EXIT",
-                    (rect.x + 8, rect.bottom - 22),
-                    small=True,
-                )
+            position = (stage, tile_id)
+            if position in EXITS:
+                self.text("EXIT", (rect.x + 4, rect.bottom - 18),
+                          color="#176936", small=True)
+            elif position in STAIRS:
+                self.text("STAIRS", (rect.x + 4, rect.bottom - 18),
+                          color="#925100", small=True)
 
         self.draw_boundaries()
 
@@ -224,9 +244,12 @@ class BoardView:
                 for player in world.players
             )
 
+            solid_color = (
+                "black" if is_player else PRESENTATION_NPC_MARKERS.get(character.name)
+            )
             pygame.draw.circle(
                 self.display,
-                "black" if is_player else "white",
+                solid_color or "white",
                 center,
                 radius,
             )
@@ -235,13 +258,9 @@ class BoardView:
                 self.display, "black", center, radius, 1
             )
 
-            if not is_player:
-                label = (
-                    "P"
-                    if character.name == "Professor"
-                    else character.name
-                )
-
+            if solid_color is None:
+                role, number = character.name.split()
+                label = f"{role[0]}{number}"
                 image = self.small_font.render(
                     label, True, "black"
                 )
@@ -260,23 +279,47 @@ class BoardView:
                     2,
                 )
 
-        sidebar_x = 760
-
-        self.text("Character locations", (sidebar_x, 120))
-
-        for index, character in enumerate(world.characters):
+        hovered_id = self.tile_at(pygame.mouse.get_pos())
+        focus_id = inspected_tile or hovered_id
+        if is_campus:
+            legend_y = self.origin[1] + self.board.rows * self.cell_size + 16
+            self.text("Green: door", (self.origin[0] + 660, legend_y), small=True)
+            for tile_id in (inspected_tile, hovered_id):
+                tile = self.board.tiles.get(tile_id)
+                if tile is not None and tile.building:
+                    self.text(BUILDING_NAMES[tile.area], (self.origin[0], legend_y))
+                    break
+        else:
+            sidebar_x = 760
             self.text(
-                f"{character.name}: "
-                f"{character.stage_id} / {character.tile_id}",
-                (sidebar_x, 160 + index * 30),
+                "Green: door   Cyan: window   Amber: stairs",
+                (sidebar_x, 85),
                 small=True,
             )
+            if focus_id is not None:
+                self.text(self.board.tiles[focus_id].area, (sidebar_x, 455))
 
-        self.text(
-            "Green wall gaps are doors.",
-            (sidebar_x, 300),
-            small=True,
-        )
+        self.draw_game_stats()
+
+    def draw_game_stats(self):
+        panel = pygame.Rect(self.display.get_width() - 350, 110, 300, 380)
+        pygame.draw.rect(self.display, "#f4f6f8", panel, border_radius=10)
+        pygame.draw.rect(self.display, "#afb8c4", panel, width=1, border_radius=10)
+        self.text("Game stats", (panel.left + 20, panel.top + 18))
+
+        for index, (label, value) in enumerate(SAMPLE_GAME_STATS):
+            y = panel.top + 60 + index * 35
+            if index:
+                pygame.draw.line(
+                    self.display, "#d6dce3",
+                    (panel.left + 20, y - 7), (panel.right - 20, y - 7),
+                )
+            self.text(label, (panel.left + 20, y), small=True)
+            value_image = self.small_font.render(value, True, "#234c9e")
+            self.display.blit(
+                value_image, value_image.get_rect(topright=(panel.right - 20, y))
+            )
+
 
 class Campus(BoardView):
     pass

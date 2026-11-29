@@ -3,6 +3,7 @@ import os
 import pygame
 import maps
 from world import World
+from background_audio import BackgroundAudio
 
 SCREENWIDTH, SCREENHEIGHT = 1280, 720
 FPS = 60
@@ -10,6 +11,9 @@ FPS = 60
 class Game:
     def __init__(self):
         pygame.init()
+        
+        pygame.mixer.init()
+        self.background_audio = BackgroundAudio()
 
         self.screen = pygame.display.set_mode(
             (SCREENWIDTH, SCREENHEIGHT)
@@ -21,14 +25,8 @@ class Game:
         self.world = World()
 
         self.states = {
-            "campus": maps.Campus(
-                self.screen,
-                self.world.boards["campus"],
-            ),
-            "kunsela": maps.Kunsela(
-                self.screen,
-                self.world.boards["kunsela"],
-            ),
+            stage_id: maps.BoardView(self.screen, board)
+            for stage_id, board in self.world.boards.items()
         }
 
         self.selected = False
@@ -92,6 +90,11 @@ class Game:
                 ):
                     self.handle_click(event.pos)
 
+            if running:
+                self.background_audio.play_for(
+                    self.world.active_player.stage_id
+                )
+
             legal_moves = {}
 
             if self.selected:
@@ -119,4 +122,5 @@ class Game:
             pygame.display.flip()
             self.clock.tick(FPS)
 
+        pygame.mixer.music.stop()
         pygame.quit()
