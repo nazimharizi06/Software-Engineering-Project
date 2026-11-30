@@ -1,222 +1,319 @@
-
 import asyncio
-import pygame
-import maps
+from pathlib import Path
 
-from world import World
+import pygame
+
+from background_audio import BackgroundAudio
+from character import Character
+from GameStateManager import GameStateManager
+from maps import BoardView
+from Multiplayer.client import MultiplayerClient
+from UI.join_party import JoinParty
+from UI.lobby import Lobby
 from UI.main_menu import MainMenu
 from UI.multiplayer_menu import MultiplayerMenu
-from UI.lobby import Lobby
-from UI.join_party import JoinParty
-from Multiplayer.client import MultiplayerClient
-from background_audio import BackgroundAudio
+from world import World
 
-SCREENWIDTH, SCREENHEIGHT = 1280, 720
-FPS = 60
+from CardsMain.CardsMain.failureCards import Failure
+from CardsMain.CardsMain.locationCards import Location
+from CardsMain.CardsMain.movementCards import Movement
+from CardsMain.CardsMain.successCards import Success
+
+
+ROOT = Path(__file__).resolve().parent
+CARD_ASSETS = ROOT / "CardsMain" / "CardsMain" / "Assets"
+CARD_TYPES = {
+    "Movement": ("Mortenax.jpg", Movement),
+    "Location": ("Kafka.jpg", Location),
+    "Success": ("Firefly.jpg", Success),
+    "Failure": ("SilverWolf.jpg", Failure),
+}
+
 
 class Game:
     def __init__(self):
         pygame.init()
-        
-        pygame.mixer.init()
-        self.background_audio = BackgroundAudio()
-
-        self.screen = pygame.display.set_mode(
-            (SCREENWIDTH, SCREENHEIGHT), pygame.SCALED
-        )
+        self.screen = pygame.display.set_mode((1280, 720))
         pygame.display.set_caption("Campus Caper")
         self.clock = pygame.time.Clock()
+        self.font = pygame.font.Font(None, 26)
+        self.card_font = pygame.font.Font(str(CARD_ASSETS / "AmaticSC-Bold.ttf"), 32)
+        self.audio = BackgroundAudio() if pygame.mixer.get_init() else None
 
-        # Set up menus and multiplayer
-        self.gameStateManager = GameStateManager("main_menu")
-        self.multiplayerClient = MultiplayerClient()
-
-        self.mainMenu = MainMenu(self.screen, self.gameStateManager)
-        self.multiplayerMenu = MultiplayerMenu(self.screen, self.gameStateManager)
-        self.lobby = Lobby(self.screen, self.gameStateManager)
-        self.joinParty = JoinParty(self.screen, self.gameStateManager)
+        self.manager = GameStateManager("main_menu")
+        self.client = MultiplayerClient()
+        self.lobby = Lobby(self.screen, self.manager)
+        self.join = JoinParty(self.screen, self.manager)
+        multiplayer = MultiplayerMenu(self.screen, self.manager)
+        for menu in (self.lobby, self.join, multiplayer):
+            menu.client = self.client
 
         self.states = {
-            "main_menu": self.mainMenu,
-            "multiplayer_menu": self.multiplayerMenu,
+            "main_menu": MainMenu(self.screen, self.manager),
+            "multiplayer_menu": multiplayer,
+            "join_party": self.join,
             "lobby": self.lobby,
-            "join_party": self.joinParty,
         }
 
-        # Share the connection between multiplayer screens
-        self.lobby.client = self.multiplayerClient
-        self.multiplayerMenu.client = self.multiplayerClient
-        self.joinParty.client = self.multiplayerClient
-
-        # Set up Henry's world and map views
         self.world = World()
-
-        self.states = {
-            stage_id: maps.BoardView(self.screen, board)
-            for stage_id, board in self.world.boards.items()
+        self.views = {
+            stage: BoardView(self.screen, board)
+            for stage, board in self.world.boards.items()
+        }
+        self.art = {
+            kind: pygame.transform.smoothscale(
+                pygame.image.load(str(CARD_ASSETS / filename)).convert(), (120, 150)
+            )
+            for kind, (filename, _) in CARD_TYPES.items()
         }
 
+        self.state = None
         self.selected = False
-        self.inspected_tile = None
+        self.inspected = None
+        self.hand_open = False
+        self.selected_card = None
+        self.error = ""
+        self.hand_button = pygame.Rect(935, 500, 285, 42)
+        self.persuade = pygame.Rect(325, 355, 180, 46)
+        self.steal = pygame.Rect(530, 355, 180, 46)
+        self.choose_card = pygame.Rect(735, 355, 225, 46)
+        self.close_hand = pygame.Rect(925, 163, 135, 40)
 
     @property
-    def current_view(self):
-        stage_id = self.world.active_player.stage_id
-        return self.board_views[stage_id]
+    def me(self):
+        return self.world.players[self.state["you"]]
 
-    def handle_click(self, position):
-        # Keep Henry's character selection and movement logic
-        player = self.world.active_player
-        view = self.current_view
+    @property
+    def view(self):
+        return self.views[self.me.stage_id]
 
-        if view.character_hit(self.world, player, position):
-            self.selected = not self.selected
-            self.inspected_tile = None
+    def receive_match(self, message):
+        if self.state and message["revision"] <= self.state["revision"]:
             return
 
-        target_id = view.tile_at(position)
-
-        if target_id is None:
-            self.selected = False
-            self.inspected_tile = None
-            return
-
-        if self.selected:
-            legal_moves = self.world.legal_moves(player)
-
-            if target_id in legal_moves:
-                moved = self.world.move_player(
-                    self.world.active_player_index,
-                    target_id,
-                )
-
-                if moved:
-                    self.selected = False
-                    self.inspected_tile = None
-
-                return
+        self.state = message
+        self.world.players = [Character(*row) for row in message["players"]]
+        self.world.active_player_index = message["active"]
+        self.world.turn_number = message["turn"]
+        for npc, (_, stage, tile) in zip(self.world.npcs, message["npcs"]):
+            npc.stage_id, npc.tile_id = stage, tile
 
         self.selected = False
+        self.inspected = None
+        self.selected_card = None
+        self.hand_open = False
+        self.error = ""
+        self.manager.set_state("level")
 
-        if self.inspected_tile == target_id:
-            self.inspected_tile = None
-        else:
-            self.inspected_tile = target_id
-
-    def run(self):
-        running = True
-
-        while running:
-            for event in pygame.event.get():
-                if event.type == pygame.QUIT:
-                    running = False
-
-                elif (
-                    event.type == pygame.MOUSEBUTTONDOWN
-                    and event.button == 1
-                ):
-                    self.handle_click(event.pos)
-
-            if running:
-                self.background_audio.play_for(
-                    self.world.active_player.stage_id
+    def process_messages(self):
+        for message in self.client.process_messages():
+            kind = message["type"]
+            if kind == "match_state":
+                self.receive_match(message)
+            elif kind == "party_update":
+                self.lobby.update_lobby(
+                    message["code"], message["players"], self.client.is_host
                 )
+            elif kind in ("party_created", "party_joined"):
+                self.state = None
+                self.join.waiting = False
+                self.error = ""
+                self.manager.set_state("lobby")
+            elif kind == "match_ended":
+                self.state = None
+                self.error = message["message"]
+                self.manager.set_state("lobby")
+            elif kind in ("party_left", "disconnected"):
+                self.state = None
+                self.join.waiting = False
+                self.lobby.update_lobby("------", [], False)
+                self.manager.set_state("multiplayer_menu")
+                self.error = "Disconnected from server." if kind == "disconnected" else ""
+            elif kind == "error":
+                self.error = message["message"]
+                self.join.message = self.error
+                self.join.waiting = False
 
-            legal_moves = {}
+    def command(self, kind, **fields):
+        asyncio.create_task(self.client.send({
+            "type": kind,
+            "revision": self.state["revision"],
+            **fields,
+        }))
 
-        if self.selected:
-            legal_moves = self.world.legal_moves(
-                self.world.active_player
-            )
+    def card_rects(self):
+        count = len(self.state["hand"])
+        spacing = min(132, 720 // max(1, count - 1))
+        return [pygame.Rect(235 + i * spacing, 275, 120, 150) for i in range(count)]
 
-        visible_tiles = set()
+    def choose_action(self, action):
+        pending = self.state["pending"]
+        if pending and pending["seat"] == self.state["you"]:
+            card = self.selected_card if action == "theft" else None
+            self.command("encounter_action", action=action, card=card)
 
-        if self.inspected_tile is not None:
-            visible_tiles = self.current_view.board.tiles_that_see(
-                self.inspected_tile
-            )
+    def level_click(self, pos):
+        pending = self.state["pending"]
+        if self.hand_open:
+            if self.close_hand.collidepoint(pos):
+                self.hand_open = False
+                return
+            for i, rect in reversed(list(enumerate(self.card_rects()))):
+                if rect.collidepoint(pos):
+                    self.selected_card = i
+                    if (
+                        pending
+                        and pending["seat"] == self.state["you"]
+                        and self.state["hand"][i][0] == "Success"
+                    ):
+                        self.hand_open = False
+                    break
+            return
 
-        self.current_view.draw(
-            self.world,
-            selected=self.selected,
-            legal_moves=legal_moves,
-            visible_tiles=visible_tiles,
-            inspected_tile=self.inspected_tile,
+        if pending:
+            if pending["seat"] == self.state["you"]:
+                if self.persuade.collidepoint(pos):
+                    self.choose_action("persuasion")
+                elif self.steal.collidepoint(pos):
+                    self.choose_action("theft")
+                elif self.choose_card.collidepoint(pos):
+                    self.selected_card = None
+                    self.hand_open = True
+            return
+
+        if self.hand_button.collidepoint(pos):
+            self.hand_open = True
+            return
+
+        if self.state["active"] == self.state["you"]:
+            if self.view.character_hit(self.world, self.me, pos):
+                self.selected = not self.selected
+                self.inspected = None
+                return
+
+        tile = self.view.tile_at(pos)
+        if self.selected and tile in self.world.legal_moves(self.me):
+            self.selected = False
+            self.command("move", tile=tile)
+        else:
+            self.selected = False
+            self.inspected = None if tile == self.inspected else tile
+
+    def label(self, text, x, y, color="white"):
+        self.screen.blit(self.font.render(str(text), True, color), (x, y))
+
+    def button(self, rect, text):
+        pygame.draw.rect(self.screen, "#345780", rect, border_radius=6)
+        image = self.font.render(text, True, "white")
+        self.screen.blit(image, image.get_rect(center=rect.center))
+
+    def draw_hand(self):
+        panel = pygame.Rect(190, 145, 900, 390)
+        pygame.draw.rect(self.screen, "#182436", panel, border_radius=12)
+        self.label(f"{self.me.name} — hand", 230, 175)
+        self.button(self.close_hand, "Back")
+
+        hand = self.state["hand"]
+        if not hand:
+            self.label("Your first card is drawn after your first move.", 230, 280)
+            return
+
+        rects = self.card_rects()
+        mouse = pygame.mouse.get_pos()
+        hover = next(
+            (i for i in reversed(range(len(rects))) if rects[i].collidepoint(mouse)),
+            None,
         )
 
-    def process_multiplayer_messages(self):
-        # Process messages received from the multiplayer server
-        for message in self.multiplayerClient.process_messages():
-            event_type = message.get("type")
+        for i, ((kind, number), base) in enumerate(zip(hand, rects)):
+            rect = base.move(0, -18 if i == hover else 0)
+            self.screen.blit(self.art[kind], rect)
+            pygame.draw.rect(self.screen, "#1b2430", (rect.x, rect.bottom - 35, 120, 35))
+            title = self.card_font.render(f"{kind} {number + 1}", True, "white")
+            self.screen.blit(title, (rect.x + 4, rect.bottom - 35))
 
-            if event_type == "party_update":
-                self.lobby.update_lobby(
-                    message["code"],
-                    message["players"],
-                    self.multiplayerClient.is_host,
-                )
+        index = hover if hover is not None else self.selected_card
+        if index is not None:
+            kind, number = hand[index]
+            data = CARD_TYPES[kind][1](number)
+            self.label(" | ".join(map(str, data)), 235, 455)
 
-            elif event_type == "party_joined":
-                if self.gameStateManager.get_state() == "join_party":
-                    self.joinParty.waiting = False
-                    self.joinParty.message = "Joined the party"
-                    self.gameStateManager.set_state("lobby")
+    def draw_level(self):
+        view = self.view
+        view.stats = self.state["stats"]
+        visible = view.board.tiles_that_see(self.inspected) if self.inspected else set()
+        view.draw(
+            self.world,
+            selected=self.selected,
+            legal_moves=self.world.legal_moves(self.me) if self.selected else {},
+            visible_tiles=visible,
+            inspected_tile=self.inspected,
+        )
+        self.button(self.hand_button, f"My hand ({len(self.state['hand'])})")
+        self.label(f"You are {self.me.name}", 935, 550, "#243447")
 
-            elif event_type == "party_left":
-                self.lobby.update_lobby("------", [], False)
-                self.joinParty.waiting = False
-                self.joinParty.message = "Left the party"
-                self.gameStateManager.set_state("multiplayer_menu")
+        if self.state["notice"]:
+            pygame.draw.rect(self.screen, "#182436", (10, 673, 1260, 37))
+            self.label(self.state["notice"], 22, 681)
 
-            elif event_type == "error":
-                print("Multiplayer error:", message["message"])
+        pending = self.state["pending"]
+        if pending:
+            pygame.draw.rect(
+                self.screen, "#182436", (285, 225, 710, 210), border_radius=12
+            )
+            actor = self.world.players[pending["seat"]].name
+            self.label(f"{actor} encountered {pending['npc']}.", 325, 260)
+            if pending["seat"] == self.state["you"]:
+                index = self.selected_card
+                if index is not None and self.state["hand"][index][0] != "Success":
+                    self.selected_card = None
+                hint = "Success card selected." if self.selected_card is not None else ""
+                self.label(hint or "Choose how to obtain the answers.", 325, 307)
+                self.button(self.persuade, "1  Persuade")
+                self.button(self.steal, "2  Steal")
+                self.button(self.choose_card, "Choose Success card")
+            else:
+                self.label("Waiting for their choice...", 325, 325)
 
-                if self.gameStateManager.get_state() == "join_party":
-                    self.joinParty.message = message["message"]
-                    self.joinParty.waiting = False
-
-            elif event_type == "game_started":
-                # Both clients enter Henry's gameplay screen
-                self.selected = False
-                self.inspected_tile = None
-                self.gameStateManager.set_state("level")
+        if self.hand_open:
+            self.draw_hand()
 
     async def run(self):
-        while True:
-            for event in pygame.event.get():
-                if event.type == pygame.QUIT:
-                    pygame.quit()
-                    return
+        try:
+            while True:
+                self.process_messages()
+                for event in pygame.event.get():
+                    if event.type == pygame.QUIT:
+                        return
 
-                state = self.gameStateManager.get_state()
-
-                if state == "level":
-                    if (
-                        event.type == pygame.MOUSEBUTTONDOWN
-                        and event.button == 1
-                    ):
-                        self.handle_click(event.pos)
-                else:
-                    active_screen = self.states.get(state)
-
-                    if active_screen and hasattr(active_screen, "handle_event"):
-                        if not active_screen.handle_event(event):
-                            pygame.quit()
+                    state = self.manager.get_state()
+                    if state != "level":
+                        if self.states[state].handle_event(event) is False:
                             return
+                    elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                        self.level_click(event.pos)
+                    elif event.type == pygame.KEYDOWN:
+                        if event.key == pygame.K_ESCAPE:
+                            self.hand_open = False
+                        elif not self.hand_open and event.key in (pygame.K_1, pygame.K_2):
+                            self.choose_action(
+                                "persuasion" if event.key == pygame.K_1 else "theft"
+                            )
 
-            self.process_multiplayer_messages()
+                state = self.manager.get_state()
+                if state == "level":
+                    self.draw_level()
+                else:
+                    self.states[state].run()
 
-            state = self.gameStateManager.get_state()
+                if self.audio:
+                    self.audio.play_for(self.me.stage_id if state == "level" else "menu")
+                if self.error:
+                    pygame.draw.rect(self.screen, "#702c32", (0, 0, 1280, 35))
+                    self.label(self.error, 12, 7)
 
-            if state == "level":
-                self.draw_board()
-            elif state in self.states:
-                self.states[state].run()
-
-            pygame.display.update()
-            self.clock.tick(FPS)
-            
-            await asyncio.sleep(0)
-
-        pygame.mixer.music.stop()
-        pygame.quit()
+                pygame.display.flip()
+                self.clock.tick(60)
+                await asyncio.sleep(0)
+        finally:
+            pygame.quit()

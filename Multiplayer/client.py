@@ -1,57 +1,96 @@
-
 import asyncio
 import json
+import os
+import sys
 
-import websockets
+
+BROWSER = sys.platform == "emscripten"
+
+if BROWSER:
+    import platform
+else:
+    import websockets
 
 
 class MultiplayerClient:
     def __init__(self):
-        # WebSocket server running on this computer
-        self.server_url = "ws://192.168.0.197:8765"
-        self.websocket = None
+        if BROWSER:
+            location = platform.window.location
+            scheme = "wss" if str(location.protocol) == "https:" else "ws"
+            self.server_url = f"{scheme}://{location.hostname}:8765"
+        else:
+            self.server_url = os.getenv("CAMPUS_SERVER_URL", "ws://localhost:8765")
 
-        # Information about the current party
+        self.websocket = None
         self.party_code = None
         self.player_id = None
         self.players = []
         self.is_host = False
         self.connected = False
-
-        # Messages waiting to be processed by the game
         self.messages = asyncio.Queue()
+        self.connect_lock = asyncio.Lock()
 
-    # Connect to the multiplayer server
     async def connect(self):
-        if self.connected:
-            return
+        async with self.connect_lock:
+            if self.connected:
+                return
 
-        self.websocket = await websockets.connect(self.server_url)
-        self.connected = True
+            if BROWSER:
+                ws = platform.window.WebSocket.new(self.server_url)
+                self.websocket = ws
 
-        # Start listening without blocking the game
-        asyncio.create_task(self.listen())
+                def received(event):
+                    self.messages.put_nowait(json.loads(str(event.data)))
 
-    # Listen for messages from the server
-    async def listen(self):
+                def closed(event):
+                    if self.websocket is ws:
+                        self.disconnected()
+
+                # Keep Python references while JavaScript owns the handlers.
+                self.callbacks = (received, closed)
+                ws.onmessage = received
+                ws.onclose = closed
+                for _ in range(200):
+                    if ws.readyState != 0:
+                        break
+                    await asyncio.sleep(0.05)
+                if ws.readyState != 1:
+                    ws.close()
+                    raise ConnectionError("Could not open the game server.")
+            else:
+                self.websocket = await websockets.connect(self.server_url)
+                asyncio.create_task(self.listen(self.websocket))
+
+            self.connected = True
+
+    def disconnected(self):
+        self.connected = False
+        self.messages.put_nowait({"type": "disconnected"})
+
+    async def listen(self, socket):
         try:
-            async for raw_message in self.websocket:
-                message = json.loads(raw_message)
-                await self.messages.put(message)
-
+            async for raw in socket:
+                self.messages.put_nowait(json.loads(raw))
         except websockets.exceptions.ConnectionClosed:
             pass
-
         finally:
-            self.connected = False
+            if self.websocket is socket:
+                self.disconnected()
 
-    # Send a JSON message to the server
     async def send(self, message):
-        if not self.connected:
+        try:
             await self.connect()
-
-        await self.websocket.send(json.dumps(message))
-
+            raw = json.dumps(message)
+            if BROWSER:
+                self.websocket.send(raw)
+            else:
+                await self.websocket.send(raw)
+        except Exception as error:
+            self.messages.put_nowait({
+                "type": "error",
+                "message": f"Connection failed: {error}",
+            })
+            
     # Create a new multiplayer party
     async def create_party(self, name="Player"):
         await self.send({

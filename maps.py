@@ -8,19 +8,6 @@ PRESENTATION_NPC_MARKERS = {
     "Professor 4": "#653b91",
 }
 
-SAMPLE_GAME_STATS = (
-    ("Tiles moved", "48"),
-    ("Buildings visited", "4 of 6"),
-    ("NPCs encountered", "6"),
-    ("Answer keys collected", "4"),
-    ("Encounter success rate", "67%"),
-    ("Times stopped", "2"),
-    ("Cards Played", "13"),
-    ("Answers Stolen", "3"),
-    ("Answers Given", "1"),
-)
-
-
 class BoardView:
     def __init__(self, display, board):
         self.display = display
@@ -53,6 +40,8 @@ class BoardView:
             )
             for tile_id, tile in board.tiles.items()
         }
+        
+        self.stats = {}
 
     def text(self, value, position, color="black", small=False):
         font = self.small_font if small else self.font
@@ -307,7 +296,7 @@ class BoardView:
         pygame.draw.rect(self.display, "#afb8c4", panel, width=1, border_radius=10)
         self.text("Game stats", (panel.left + 20, panel.top + 18))
 
-        for index, (label, value) in enumerate(SAMPLE_GAME_STATS):
+        for index, (label, value) in enumerate(self.stats.items()):
             y = panel.top + 60 + index * 35
             if index:
                 pygame.draw.line(
@@ -315,7 +304,7 @@ class BoardView:
                     (panel.left + 20, y - 7), (panel.right - 20, y - 7),
                 )
             self.text(label, (panel.left + 20, y), small=True)
-            value_image = self.small_font.render(value, True, "#234c9e")
+            value_image = self.small_font.render(str(value), True, "#234c9e")
             self.display.blit(
                 value_image, value_image.get_rect(topright=(panel.right - 20, y))
             )

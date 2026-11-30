@@ -6,6 +6,7 @@ import string
 
 from websockets.asyncio.server import serve
 
+from match import Match
 
 # Store parties by their unique six-character codes
 parties = {}
@@ -60,6 +61,16 @@ async def broadcast_party(code):
         except Exception:
             pass
 
+async def broadcast_match(party):
+    # Freeze each message before yielding to another client's socket handler.
+    frames = [
+        (socket, json.dumps(party["match"].snapshot(seat)))
+        for socket, seat in party["seats"].items()
+    ]
+    await asyncio.gather(
+        *(socket.send(frame) for socket, frame in frames),
+        return_exceptions=True,
+    )
 
 # Remove a player and update the remaining members
 async def remove_player(websocket):
@@ -69,6 +80,22 @@ async def remove_player(websocket):
         return
 
     del party["players"][websocket]
+    
+    if party["started"]:
+        party["started"] = False
+        party.pop("match", None)
+        party.pop("seats", None)
+        remaining = list(party["players"])
+        await asyncio.gather(
+            *(
+                send_message(socket, {
+                    "type": "match_ended",
+                    "message": "A player left. The host can start a new match.",
+                })
+                for socket in remaining
+            ),
+            return_exceptions=True,
+        )
 
     # Delete the party when everyone leaves
     if not party["players"]:
@@ -183,36 +210,42 @@ async def handle_player(websocket):
 
             elif action == "start_game":
                 code, party = find_party(websocket)
-
-                if party is None:
+                if party is None or party["host"] != websocket:
                     await send_message(websocket, {
                         "type": "error",
-                        "message": "You are not in a party"
-                    })
-                    continue
-
-                if party["host"] != websocket:
-                    await send_message(websocket, {
-                        "type": "error",
-                        "message": "Only the host can start"
+                        "message": "Only the party host can start.",
                     })
                     continue
 
                 if party["started"]:
                     continue
 
+                sockets = list(party["players"])
+                names = [party["players"][s]["name"] for s in sockets]
+                party["match"] = Match(names)
+                party["seats"] = {s: i for i, s in enumerate(sockets)}
                 party["started"] = True
+                await broadcast_match(party)
 
-                for player_socket in list(party["players"]):
-                    try:
-                        await send_message(player_socket, {
-                            "type": "game_started",
-                            "code": code
-                        })
-                    except Exception:
-                        pass
+            elif action in ("move", "encounter_action"):
+                _, party = find_party(websocket)
+                if party is None or not party["started"]:
+                    await send_message(websocket, {
+                        "type": "error",
+                        "message": "Start a match first.",
+                    })
+                    continue
 
-                print(f"Game started: {code}")
+                try:
+                    party["match"].apply(party["seats"][websocket], message)
+                except ValueError as error:
+                    await send_message(websocket, {
+                        "type": "error",
+                        "message": str(error),
+                    })
+                    continue
+
+                await broadcast_match(party)
 
             else:
                 await send_message(websocket, {
