@@ -1,10 +1,20 @@
- # Card Description | movement amount 
+#movement amount 
+#total amount = 14
 movement=[
-    ["MDesc1",1],
-    ["MDesc2",1],
-    ["MDesc3",2],
-    ["MDesc4",2],
-    ["MDesc5",3]
+    [1],
+    [1],
+    [1],
+    [1],
+    [1],
+    [1],
+    [1],
+    [1],
+    [2],
+    [2],
+    [2],
+    [2],
+    [3],
+    [3],
     ]
 
 

@@ -34,6 +34,9 @@ class player:
 
     def displayHand(self, screen, cardDescBox, descFont):
 
+
+        self.cardRect=[]
+
         cWidth=120
         cHeight=150
         startX=40
@@ -73,7 +76,7 @@ class player:
                 cc=Movement(card[1])
                 text = cardFont.render(str(cc[0]), True, (152, 255, 152))
                 if i == hoveredCard:
-                    cardDesc = "Test overflow of longer lines of test :" + str(cc[0]) +":" + str(cc[1])
+                    cardDesc = "Move " + str(cc[0]) + " space(s)"
          
             elif card[0]=="Location":
                 cImage=pygame.image.load("Assets/Kafka.jpg").convert_alpha()
@@ -98,7 +101,7 @@ class player:
 
             cImage = pygame.transform.scale(cImage, (cWidth, cHeight))
             rect = pygame.Rect(startX + i * spacing, y, cWidth, cHeight)
-            self.cardRect.append(rect)
+            
 
             #Set card hover amount 
             if i not in self.cardHover:
@@ -114,6 +117,7 @@ class player:
 
             rect.y = int(self.cardHover[i])
 
+            self.cardRect.append(rect)
             
             screen.blit(cImage,rect)
             screen.blit(text, (rect.x + 10, rect.y + 40))

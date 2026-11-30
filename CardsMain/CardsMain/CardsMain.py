@@ -142,7 +142,9 @@ while running:
             
             #Handle card playing
             else:
-                for i, rect in enumerate(currentPlayer.cardRect):
+                for i in range(len(currentPlayer.cardRect) - 1, -1, -1):
+
+                    rect = currentPlayer.cardRect[i]
                     if rect.collidepoint(event.pos):
                         currentPlayer.playCard(i)
                         pCount+=1
