@@ -105,7 +105,7 @@ class MainMenu:
             )
 
         elif name == "rules":
-            self.message = "How to Play guide coming soon."
+            self.gameStateManager.set_state("how_to_play")
 
         elif name == "quit":
             return False
