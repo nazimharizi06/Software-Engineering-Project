@@ -1,5 +1,6 @@
 ﻿import asyncio
 import pygame
+from UI.cinematic import Cinematic
 
 from UI.theme import Theme, GOLD, IVORY, MUTED, PANEL, BORDER
 
@@ -9,6 +10,7 @@ class JoinParty:
         self.display = display
         self.gameStateManager = gameStateManager
         self.theme = Theme(display)
+        self.cinematic = Cinematic(display)
         self.client = None
 
         self.code = ""
@@ -72,11 +74,12 @@ class JoinParty:
     def run(self):
         t = self.theme
         t.draw_background()
+        self.cinematic.draw_particles()
 
         t.text("CAMPUS CAPERS  /  MULTIPLAYER",
                (80, 75), t.label, GOLD)
 
-        t.centered("JOIN PARTY", (640, 155), t.heading, IVORY)
+        self.cinematic.metallic_text("JOIN PARTY", ((1280 - self.cinematic.title_font.size("JOIN PARTY")[0]) // 2, 95))
 
         t.centered(
             "Enter your crew's six-character access code.",
@@ -117,3 +120,5 @@ class JoinParty:
             t.centered(self.message, (640, 645), t.small, GOLD)
 
         t.footer("CAMPUS CAPERS", "PRIVATE SESSION ACCESS")
+
+

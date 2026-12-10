@@ -1,5 +1,6 @@
 ﻿import asyncio
 import pygame
+from UI.cinematic import Cinematic
 
 from UI.theme import Theme, GOLD, IVORY, MUTED, MIDNIGHT, BORDER
 
@@ -9,6 +10,7 @@ class Lobby:
         self.display = display
         self.gameStateManager = gameStateManager
         self.theme = Theme(display)
+        self.cinematic = Cinematic(display)
         self.client = None
 
         self.party_code = "------"
@@ -42,14 +44,15 @@ class Lobby:
     def run(self):
         t = self.theme
         t.draw_background()
+        self.cinematic.draw_particles()
 
         t.text("CAMPUS CAPERS  /  ONLINE OPERATIONS",
                (80, 55), t.label, GOLD)
 
-        t.text("MISSION BRIEFING", (74, 90), t.heading, IVORY)
+        self.cinematic.metallic_text("MISSION BRIEFING", (74, 65))
 
         t.text("Assemble your crew before entering campus.",
-               (80, 155), t.small, MUTED)
+               (80, 180), t.small, MUTED)
 
         t.panel(pygame.Rect(80, 205, 480, 350))
         t.panel(pygame.Rect(590, 205, 610, 350))
@@ -128,3 +131,5 @@ class Lobby:
         )
 
         t.footer("CAMPUS CAPERS", "PRIVATE MULTIPLAYER SESSION")
+
+

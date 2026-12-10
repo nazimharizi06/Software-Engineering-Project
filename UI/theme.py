@@ -127,3 +127,169 @@ class Theme:
             (self.width - 64 - image.get_width(), y + 15)
         )
 
+
+    def draw_background(self):
+        if not hasattr(self, "_cinematic_background"):
+            from pathlib import Path
+
+            path = (
+                Path(__file__).resolve().parent.parent
+                / "assets"
+                / "cinematic_campus.png"
+            )
+
+            background = self.background.copy()
+
+            if path.exists():
+                image = pygame.image.load(str(path)).convert()
+
+                background = pygame.transform.smoothscale(
+                    image, (self.width, self.height)
+                )
+
+            shade = pygame.Surface(
+                (self.width, self.height),
+                pygame.SRCALPHA
+            )
+
+            shade.fill((7, 12, 19, 165))
+            background.blit(shade, (0, 0))
+
+            self._cinematic_background = background
+
+        self.display.blit(
+            self._cinematic_background, (0, 0)
+        )
+
+    def panel(self, rect):
+        surface = pygame.Surface(
+            rect.size, pygame.SRCALPHA
+        )
+
+        surface.fill((12, 19, 28, 235))
+
+        self.display.blit(surface, rect.topleft)
+
+        pygame.draw.rect(
+            self.display, (117, 99, 65), rect, 1
+        )
+
+        length = 22
+
+        for x, y, dx, dy in [
+            (rect.left, rect.top, 1, 1),
+            (rect.right - 1, rect.top, -1, 1),
+            (rect.left, rect.bottom - 1, 1, -1),
+            (rect.right - 1, rect.bottom - 1, -1, -1)
+        ]:
+            pygame.draw.line(
+                self.display, GOLD,
+                (x, y), (x + dx * length, y), 2
+            )
+
+            pygame.draw.line(
+                self.display, GOLD,
+                (x, y), (x, y + dy * length), 2
+            )
+
+    def button(self, rect, text, primary=False, enabled=True):
+        hovered = enabled and rect.collidepoint(
+            pygame.mouse.get_pos()
+        )
+
+        points = [
+            (rect.left + 15, rect.top),
+            (rect.right, rect.top),
+            (rect.right - 15, rect.bottom),
+            (rect.left, rect.bottom)
+        ]
+
+        if not enabled:
+            fill = (25, 30, 37)
+            border = (65, 70, 76)
+            color = MUTED
+
+        elif hovered:
+            fill = (105, 76, 35)
+            border = (255, 215, 130)
+            color = IVORY
+
+        elif primary:
+            fill = (65, 49, 28)
+            border = GOLD
+            color = IVORY
+
+        else:
+            fill = (20, 27, 36)
+            border = (117, 99, 65)
+            color = IVORY
+
+        if hovered:
+            glow = pygame.Surface(
+                (rect.width + 16, rect.height + 16),
+                pygame.SRCALPHA
+            )
+
+            glow.fill((229, 186, 105, 18))
+
+            self.display.blit(
+                glow, (rect.x - 8, rect.y - 8)
+            )
+
+        pygame.draw.polygon(
+            self.display, fill, points
+        )
+
+        pygame.draw.polygon(
+            self.display, border, points, 2
+        )
+
+        if not hasattr(self, "_button_font"):
+            self._button_font = pygame.font.SysFont(
+                "georgia,dejavuserif,serif",
+                26, bold=True
+            )
+
+        self.centered(
+            text, rect.center,
+            self._button_font, color
+        )
+
+    def footer(self, left="CAMPUS CAPERS", right="CAMPUS ADVENTURE"):
+        y = self.height - 48
+        center = self.width // 2
+
+        pygame.draw.line(
+            self.display, GOLD,
+            (64, y), (center - 15, y)
+        )
+
+        pygame.draw.line(
+            self.display, GOLD,
+            (center + 15, y),
+            (self.width - 64, y)
+        )
+
+        pygame.draw.polygon(
+            self.display, GOLD,
+            [
+                (center, y - 7),
+                (center + 7, y),
+                (center, y + 7),
+                (center - 7, y)
+            ], 1
+        )
+
+        self.text(left, (64, y + 15), self.label, MUTED)
+
+        image = self.label.render(
+            right, True, IVORY
+        )
+
+        self.display.blit(
+            image,
+            (
+                self.width - 64 - image.get_width(),
+                y + 15
+            )
+        )

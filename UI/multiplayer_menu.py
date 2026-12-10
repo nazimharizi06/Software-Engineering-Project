@@ -1,5 +1,6 @@
 ﻿import asyncio
 import pygame
+from UI.cinematic import Cinematic
 
 from UI.theme import Theme, GOLD, IVORY, MUTED
 
@@ -9,6 +10,7 @@ class MultiplayerMenu:
         self.display = display
         self.gameStateManager = gameStateManager
         self.theme = Theme(display)
+        self.cinematic = Cinematic(display)
         self.client = None
         self.message = ""
 
@@ -57,11 +59,12 @@ class MultiplayerMenu:
     def run(self):
         t = self.theme
         t.draw_background()
+        self.cinematic.draw_particles()
 
         t.text("CAMPUS CAPERS  /  ONLINE", (80, 75), t.label, GOLD)
-        pygame.draw.rect(self.display, GOLD, (80, 112, 60, 3))
+        self.cinematic.ornament(80, 110, 500)
 
-        t.text("MULTIPLAYER", (74, 135), t.title, IVORY)
+        self.cinematic.metallic_text("MULTIPLAYER", (74, 115))
         t.text("Assemble your crew. Plan your next move.",
                (80, 230), t.body, MUTED)
 
@@ -73,7 +76,7 @@ class MultiplayerMenu:
                 target - self.animations[name]
             ) * 0.16
 
-            t.nav_button(rect, self.labels[name],
+            self.cinematic.button(rect, self.labels[name], {"create": "play", "join": "play", "back": "quit"}[name],
                          self.animations[name])
 
         t.text("Host a new session and invite your friends.",
@@ -91,3 +94,5 @@ class MultiplayerMenu:
         t.text("Private party access codes", (810, 510), t.small, MUTED)
 
         t.footer("CAMPUS CAPERS", "MULTIPLAYER")
+
+
