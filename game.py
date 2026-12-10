@@ -1,4 +1,4 @@
-import asyncio
+﻿import asyncio
 import sys
 from pathlib import Path
 
@@ -34,7 +34,7 @@ CARD_TYPES = {
 class Game:
     def __init__(self):
         pygame.init()
-        self.screen = pygame.display.set_mode((1280, 720), pygame.SCALED)
+        self.screen = pygame.display.set_mode((1280, 720))
         pygame.display.set_caption("Campus Caper")
         self.clock = pygame.time.Clock()
         self.font = pygame.font.Font(None, 26)
@@ -215,7 +215,7 @@ class Game:
     def draw_hand(self):
         panel = pygame.Rect(190, 145, 900, 390)
         pygame.draw.rect(self.screen, "#182436", panel, border_radius=12)
-        self.label(f"{self.me.name} — hand", 230, 175)
+        self.label(f"{self.me.name} â€” hand", 230, 175)
         self.button(self.close_hand, "Back")
 
         hand = self.state["hand"]
