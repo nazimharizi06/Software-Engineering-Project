@@ -1,4 +1,5 @@
 import asyncio
+import traceback
 import json
 import os
 import sys
@@ -36,7 +37,9 @@ class MultiplayerClient:
                 return
 
             if BROWSER:
-                ws = platform.window.WebSocket.new(self.server_url)
+                ws = platform.window.eval(
+                    "new WebSocket(" + json.dumps(self.server_url) + ")"
+                )
                 self.websocket = ws
 
                 def received(event):
@@ -86,9 +89,10 @@ class MultiplayerClient:
             else:
                 await self.websocket.send(raw)
         except Exception as error:
+            traceback.print_exc()
             self.messages.put_nowait({
                 "type": "error",
-                "message": f"Connection failed: {error}",
+                "message": f"Line {traceback.extract_tb(error.__traceback__)[-1].lineno}: {error}",
             })
             
     # Create a new multiplayer party
