@@ -1,4 +1,5 @@
 import asyncio
+import sys
 from pathlib import Path
 
 import pygame
@@ -33,12 +34,16 @@ CARD_TYPES = {
 class Game:
     def __init__(self):
         pygame.init()
-        self.screen = pygame.display.set_mode((1280, 720))
+        self.screen = pygame.display.set_mode((1280, 720), pygame.SCALED)
         pygame.display.set_caption("Campus Caper")
         self.clock = pygame.time.Clock()
         self.font = pygame.font.Font(None, 26)
         self.card_font = pygame.font.Font(str(CARD_ASSETS / "AmaticSC-Bold.ttf"), 32)
-        self.audio = BackgroundAudio() if pygame.mixer.get_init() else None
+        self.audio = (
+            BackgroundAudio() 
+            if sys.platform != "emscripten" and pygame.mixer.get_init()
+            else None
+        )
 
         self.manager = GameStateManager("main_menu")
         self.client = MultiplayerClient()
