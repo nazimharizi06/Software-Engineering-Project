@@ -1,7 +1,8 @@
 ﻿from pathlib import Path
 import pygame
 
-from UI.theme import Theme, MIDNIGHT, GOLD, IVORY, MUTED
+from UI.theme import Theme, GOLD, IVORY, MUTED
+from UI.cinematic import Cinematic
 
 
 class MainMenu:
@@ -9,12 +10,14 @@ class MainMenu:
         self.display = display
         self.gameStateManager = gameStateManager
         self.width, self.height = display.get_size()
+
         self.theme = Theme(display)
+        self.cinematic = Cinematic(display)
 
         self.buttons = {
-            "play": pygame.Rect(80, 350, 410, 58),
-            "rules": pygame.Rect(80, 420, 410, 58),
-            "quit": pygame.Rect(80, 490, 410, 58)
+            "play": pygame.Rect(80, 350, 440, 62),
+            "rules": pygame.Rect(80, 430, 440, 62),
+            "quit": pygame.Rect(80, 510, 440, 62)
         }
 
         self.labels = {
@@ -23,42 +26,64 @@ class MainMenu:
             "quit": "EXIT GAME"
         }
 
+        self.order = list(self.buttons)
+        self.selected = 0
+        self.keyboard_mode = True
+
         self.animations = {
             name: 0.0 for name in self.buttons
         }
 
         self.message = ""
 
-        self.artwork = None
         path = (
             Path(__file__).resolve().parent.parent
             / "assets"
             / "cinematic_campus.png"
         )
 
+        self.artwork = None
+
         if path.exists():
             image = pygame.image.load(str(path)).convert()
+
             self.artwork = pygame.transform.smoothscale(
                 image, (self.width, self.height)
             )
 
-        self.overlay = pygame.Surface(
-            (self.width, self.height), pygame.SRCALPHA
-        )
-
-        for x in range(self.width):
-            opacity = int(245 * max(0, 1 - x / 1050))
-            pygame.draw.line(
-                self.overlay,
-                (*MIDNIGHT, opacity),
-                (x, 0), (x, self.height)
-            )
+        self.fade = pygame.Surface(display.get_size())
+        self.fade.fill((0, 0, 0))
+        self.started = None
 
     def handle_event(self, event):
-        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-            for name, rect in self.buttons.items():
-                if rect.collidepoint(event.pos):
-                    return self.button_clicked(name)
+        if event.type == pygame.MOUSEMOTION:
+            self.keyboard_mode = False
+
+        elif event.type == pygame.KEYDOWN:
+            self.keyboard_mode = True
+
+            if event.key in (pygame.K_UP, pygame.K_w):
+                self.selected = (
+                    self.selected - 1
+                ) % len(self.order)
+
+            elif event.key in (pygame.K_DOWN, pygame.K_s):
+                self.selected = (
+                    self.selected + 1
+                ) % len(self.order)
+
+            elif event.key in (
+                pygame.K_RETURN, pygame.K_SPACE
+            ):
+                return self.button_clicked(
+                    self.order[self.selected]
+                )
+
+        elif event.type == pygame.MOUSEBUTTONDOWN:
+            if event.button == 1:
+                for name, rect in self.buttons.items():
+                    if rect.collidepoint(event.pos):
+                        return self.button_clicked(name)
 
         return True
 
@@ -66,7 +91,9 @@ class MainMenu:
         self.message = ""
 
         if name == "play":
-            self.gameStateManager.set_state("multiplayer_menu")
+            self.gameStateManager.set_state(
+                "multiplayer_menu"
+            )
 
         elif name == "rules":
             self.message = "How to Play guide coming soon."
@@ -77,48 +104,82 @@ class MainMenu:
         return True
 
     def run(self):
-        theme = self.theme
+        t = self.theme
+        c = self.cinematic
 
-        theme.draw_background()
+        if self.started is None:
+            self.started = pygame.time.get_ticks()
 
-        if self.artwork:
+        if self.artwork is not None:
             self.display.blit(self.artwork, (0, 0))
-            self.display.blit(self.overlay, (0, 0))
+        else:
+            self.display.blit(c.background, (0, 0))
 
-        theme.text(
+        self.display.blit(c.shade, (0, 0))
+
+        c.draw_particles()
+
+        t.text(
             "A   C A M P U S   A D V E N T U R E",
-            (80, 75), theme.label, GOLD
+            (115, 60), t.label, GOLD
         )
 
-        pygame.draw.rect(
-            self.display, GOLD, (80, 112, 60, 3)
-        )
+        c.ornament(85, 105, 425)
 
-        theme.text("CAMPUS", (74, 130), theme.title, IVORY)
-        theme.text("CAPERS", (74, 220), theme.title, IVORY)
+        c.metallic_text("CAMPUS", (76, 120))
+        c.metallic_text("CAPERS", (76, 215))
+
+        c.ornament(85, 320, 425)
 
         mouse = pygame.mouse.get_pos()
 
-        for name, rect in self.buttons.items():
-            target = 1.0 if rect.collidepoint(mouse) else 0.0
+        for index, name in enumerate(self.order):
+            rect = self.buttons[name]
+
+            active = (
+                index == self.selected
+                if self.keyboard_mode
+                else rect.collidepoint(mouse)
+            )
+
+            target = float(active)
 
             self.animations[name] += (
                 target - self.animations[name]
-            ) * 0.16
+            ) * 0.14
 
-            theme.nav_button(
+            c.button(
                 rect,
                 self.labels[name],
+                name,
                 self.animations[name]
             )
 
         if self.message:
-            theme.text(
-                self.message, (80, 580),
-                theme.small, GOLD
+            t.text(
+                self.message, (80, 600),
+                t.small, GOLD
             )
 
-        theme.footer(
+        c.ornament(65, 670, 1150)
+
+        t.text(
             "EXPLORE  /  STRATEGIZE  /  SURVIVE",
-            "ONLINE MULTIPLAYER"
+            (65, 688), t.label, MUTED
         )
+
+        t.text(
+            "ONLINE MULTIPLAYER",
+            (1010, 688), t.label, IVORY
+        )
+
+        elapsed = (
+            pygame.time.get_ticks() - self.started
+        )
+
+        if elapsed < 1200:
+            self.fade.set_alpha(
+                int(255 * (1 - elapsed / 1200))
+            )
+
+            self.display.blit(self.fade, (0, 0))
