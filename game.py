@@ -12,6 +12,7 @@ from Multiplayer.client import MultiplayerClient
 from UI.join_party import JoinParty
 from UI.lobby import Lobby
 from UI.main_menu import MainMenu
+from UI.how_to_play import HowToPlay
 from UI.multiplayer_menu import MultiplayerMenu
 from world import World
 
@@ -51,6 +52,7 @@ class Game:
 
         self.states = {
             "main_menu": MainMenu(self.screen, self.manager),
+            "how_to_play": HowToPlay(self.screen, self.manager),
             "multiplayer_menu": multiplayer,
             "join_party": self.join,
             "lobby": self.lobby,
