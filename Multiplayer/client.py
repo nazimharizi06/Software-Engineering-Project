@@ -14,12 +14,12 @@ else:
 
 class MultiplayerClient:
     def __init__(self):
+        public_url = "wss://campus-capers-server.onrender.com"
+
         if BROWSER:
-            location = platform.window.location
-            scheme = "wss" if str(location.protocol) == "https:" else "ws"
-            self.server_url = f"{scheme}://{location.hostname}:8765"
+            self.server_url = public_url
         else:
-            self.server_url = os.getenv("CAMPUS_SERVER_URL", "ws://localhost:8765")
+            self.server_url = os.getenv("CAMPUS_SERVER_URL", public_url)
 
         self.websocket = None
         self.party_code = None
@@ -50,7 +50,7 @@ class MultiplayerClient:
                 self.callbacks = (received, closed)
                 ws.onmessage = received
                 ws.onclose = closed
-                for _ in range(200):
+                for _ in range(1800):
                     if ws.readyState != 0:
                         break
                     await asyncio.sleep(0.05)
@@ -58,7 +58,7 @@ class MultiplayerClient:
                     ws.close()
                     raise ConnectionError("Could not open the game server.")
             else:
-                self.websocket = await websockets.connect(self.server_url)
+                self.websocket = await websockets.connect(self.server_url, open_timeout=90)
                 asyncio.create_task(self.listen(self.websocket))
 
             self.connected = True
