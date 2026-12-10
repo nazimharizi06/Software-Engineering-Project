@@ -1,4 +1,13 @@
 import pygame
+
+MIDNIGHT = "#101822"
+GOLD = "#e5ba69"
+IVORY = "#f4f2eb"
+GRID = "#293b35"
+WALL = "#172129"
+DOOR = "#80c79b"
+WINDOW = "#68cce4"
+
 from board import BUILDING_NAMES, ENTRANCES, EXITS, STAIRS
 
 # These NPCs use player-style markers for the presentation.
@@ -42,10 +51,24 @@ class BoardView:
         }
         
         self.stats = {}
+        self.terrain_cache = None
+        self.text_cache = {}
+        self.visibility_overlay = pygame.Surface(
+            (self.cell_size, self.cell_size),
+            pygame.SRCALPHA
+        )
+        self.visibility_overlay.fill((40, 130, 255, 65))
 
-    def text(self, value, position, color="black", small=False):
+    def text(self, value, position, color=IVORY, small=False):
         font = self.small_font if small else self.font
-        image = font.render(value, True, color)
+        key = (value, color, small)
+        if key not in self.text_cache:
+            if len(self.text_cache) >= 256:
+                self.text_cache.clear()
+            self.text_cache[key] = font.render(
+                value, True, color
+            ).convert_alpha()
+        image = self.text_cache[key]
         self.display.blit(image, position)
 
     def tile_at(self, position):
@@ -120,22 +143,128 @@ class BoardView:
                         continue
                     if stage == "campus" and neighbor is None:
                         continue
-                    pygame.draw.line(self.display, "black", start, end, 4)
+                    pygame.draw.line(self.display, WALL, start, end, 4)
                     entrance = (stage, tile_id, neighbor_id) in ENTRANCES
                     interior_exit = (stage, tile_id) in EXITS and not exit_marked
                     if entrance or interior_exit:
-                        self.draw_opening(start, end, "#57b879")
+                        self.draw_opening(start, end, DOOR)
                         exit_marked = True
                     continue
 
                 if tile.building or dx < 0 or dy < 0 or tile.area == neighbor.area:
                     continue
-                pygame.draw.line(self.display, "black", start, end, 4)
+                pygame.draw.line(self.display, WALL, start, end, 4)
                 edge = frozenset((tile_id, neighbor_id))
                 if edge in self.board.doors:
-                    self.draw_opening(start, end, "#57b879")
+                    self.draw_opening(start, end, DOOR)
                 elif edge in self.board.windows:
-                    self.draw_opening(start, end, "#33c9e8")
+                    self.draw_opening(start, end, WINDOW)
+
+    def build_terrain(self):
+        surface = pygame.Surface(
+            self.display.get_size()
+        ).convert()
+        surface.fill(MIDNIGHT)
+
+        is_campus = self.board.stage_id == "campus"
+
+        terrain = (
+            "#344c3e",
+            "#30473a",
+            "#374e40",
+            "#32493c"
+        )
+
+        room_colors = {
+            "outside": "#344c3e",
+            "Hallway": "#626b70"
+        }
+
+        palette = (
+            "#69594d",
+            "#48616d",
+            "#62566f",
+            "#746749",
+            "#46665d"
+        )
+
+        rooms = dict.fromkeys(
+            tile.area for tile in self.board.tiles.values()
+            if not tile.building and tile.area not in room_colors
+        )
+
+        room_colors.update(
+            (area, palette[i % len(palette)])
+            for i, area in enumerate(rooms)
+        )
+
+        frame = pygame.Rect(
+            self.origin[0],
+            self.origin[1],
+            self.board.columns * self.cell_size,
+            self.board.rows * self.cell_size
+        )
+
+        pygame.draw.rect(
+            surface, "#0a1119",
+            frame.inflate(16, 16)
+        )
+        pygame.draw.rect(
+            surface, "#89734d",
+            frame.inflate(16, 16), 1
+        )
+
+        for tile_id, tile in self.board.tiles.items():
+            if tile.building and not is_campus:
+                continue
+
+            rect = self.rects[tile_id]
+
+            if tile.building:
+                pygame.draw.rect(
+                    surface, "#263039", rect
+                )
+                roof = rect.inflate(-4, -4)
+                pygame.draw.rect(
+                    surface, "#505c65", roof
+                )
+                pygame.draw.line(
+                    surface, "#78848b",
+                    roof.topleft, roof.topright, 2
+                )
+                pygame.draw.line(
+                    surface, "#78848b",
+                    roof.topleft, roof.bottomleft, 2
+                )
+                pygame.draw.line(
+                    surface, "#29333b",
+                    roof.bottomleft, roof.bottomright, 3
+                )
+                pygame.draw.line(
+                    surface, "#29333b",
+                    roof.topright, roof.bottomright, 3
+                )
+                pygame.draw.rect(
+                    surface, "#414d56",
+                    roof.inflate(-12, -12), 1
+                )
+            else:
+                color = (
+                    terrain[
+                        (tile.column * 7 + tile.row * 3
+                         + tile.column * tile.row) % 4
+                    ]
+                    if is_campus
+                    else room_colors[tile.area]
+                )
+
+                pygame.draw.rect(surface, color, rect)
+                pygame.draw.rect(
+                    surface, GRID if is_campus
+                    else "#41494e", rect, 1
+                )
+
+        return surface
 
     def draw(
         self,
@@ -156,7 +285,10 @@ class BoardView:
             building, floor = stage.rsplit("_", 1)
             title = f"{building.replace('_', ' ').title()} | Floor {floor}"
 
-        self.display.fill("#dadfe5")
+        if self.terrain_cache is None:
+            self.terrain_cache = self.build_terrain()
+
+        self.display.blit(self.terrain_cache, (0, 0))
 
         self.text(
             f"{title} | "
@@ -165,38 +297,20 @@ class BoardView:
             (50, 25),
         )
 
-        room_colors = {"outside": "#90b97d", "Hallway": "#e3ded3"}
-        room_palette = ("#d6b7a4", "#a9c9d8", "#c7b3d9", "#dfd09f", "#abc8ba")
-        rooms = dict.fromkeys(
-            tile.area for tile in self.board.tiles.values()
-            if not tile.building and tile.area not in room_colors
-        )
-        room_colors.update(
-            (area, room_palette[index % len(room_palette)])
-            for index, area in enumerate(rooms)
-        )
-
         for tile_id, tile in self.board.tiles.items():
             if tile.building and not is_campus:
                 continue
-            rect = self.rects[tile_id]
-            color = "#9298a1" if tile.building else room_colors[tile.area]
 
-            pygame.draw.rect(self.display, color, rect)
-            pygame.draw.rect(self.display, "black", rect, 1)
+            rect = self.rects[tile_id]
 
             if tile_id in visible_tiles:
-                overlay = pygame.Surface(
-                    rect.size,
-                    pygame.SRCALPHA,
+                self.display.blit(
+                    self.visibility_overlay, rect.topleft
                 )
-
-                overlay.fill((40, 130, 255, 85))
-                self.display.blit(overlay, rect.topleft)
 
                 pygame.draw.rect(
                     self.display,
-                    "#2685ff",
+                    "#68aaff",
                     rect.inflate(-8, -8),
                     3,
                 )
@@ -204,7 +318,7 @@ class BoardView:
             if tile_id == inspected_tile:
                 pygame.draw.rect(
                     self.display,
-                    "#083b91",
+                    "#8bbcff",
                     rect.inflate(-16, -16),
                     4,
                 )
@@ -212,7 +326,7 @@ class BoardView:
             if tile_id in legal_moves:
                 pygame.draw.rect(
                     self.display,
-                    "#f4db45",
+                    GOLD,
                     rect.inflate(-8, -8),
                     4,
                 )
@@ -220,10 +334,10 @@ class BoardView:
             position = (stage, tile_id)
             if position in EXITS:
                 self.text("EXIT", (rect.x + 4, rect.bottom - 18),
-                          color="#176936", small=True)
+                          color=DOOR, small=True)
             elif position in STAIRS:
                 self.text("STAIRS", (rect.x + 4, rect.bottom - 18),
-                          color="#925100", small=True)
+                          color=GOLD, small=True)
 
         self.draw_boundaries()
 
@@ -262,7 +376,7 @@ class BoardView:
             if selected and character is world.active_player:
                 pygame.draw.circle(
                     self.display,
-                    "#f4db45",
+                    GOLD,
                     center,
                     radius + 4,
                     2,
@@ -292,19 +406,19 @@ class BoardView:
 
     def draw_game_stats(self):
         panel = pygame.Rect(self.display.get_width() - 350, 110, 300, 380)
-        pygame.draw.rect(self.display, "#f4f6f8", panel, border_radius=10)
-        pygame.draw.rect(self.display, "#afb8c4", panel, width=1, border_radius=10)
+        pygame.draw.rect(self.display, "#19232e", panel, border_radius=10)
+        pygame.draw.rect(self.display, "#89734d", panel, width=1, border_radius=10)
         self.text("Game stats", (panel.left + 20, panel.top + 18))
 
         for index, (label, value) in enumerate(self.stats.items()):
             y = panel.top + 60 + index * 35
             if index:
                 pygame.draw.line(
-                    self.display, "#d6dce3",
+                    self.display, "#34414b",
                     (panel.left + 20, y - 7), (panel.right - 20, y - 7),
                 )
             self.text(label, (panel.left + 20, y), small=True)
-            value_image = self.small_font.render(str(value), True, "#234c9e")
+            value_image = self.small_font.render(str(value), True, GOLD)
             self.display.blit(
                 value_image, value_image.get_rect(topright=(panel.right - 20, y))
             )
