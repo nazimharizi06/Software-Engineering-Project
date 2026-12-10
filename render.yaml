@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: campus-capers-server
+    runtime: python
+    plan: free
+    branch: nazim-final
+    buildCommand: pip install -r requirements-server.txt
+    startCommand: python -m Multiplayer.server
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13.5"

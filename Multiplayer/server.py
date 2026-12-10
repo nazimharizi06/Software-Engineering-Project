@@ -1,5 +1,6 @@
 
 import asyncio
+import os
 import json
 import secrets
 import string
@@ -260,9 +261,10 @@ async def handle_player(websocket):
 
 # Run the server until stopped
 async def main():
-    async with serve(handle_player, "0.0.0.0", 8765):
-        print("Campus Caper server running")
-        print("WebSocket address: ws://0.0.0.0:8765")
+    port = int(os.getenv("PORT", "8765"))
+    async with serve(handle_player, "0.0.0.0", port):
+        print("Campus Capers server running")
+        print(f"WebSocket server listening on port {port}")
         await asyncio.Future()
 
 
