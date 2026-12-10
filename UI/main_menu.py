@@ -1,4 +1,4 @@
-﻿from pathlib import Path
+from pathlib import Path
 import pygame
 
 from UI.theme import Theme, GOLD, IVORY, MUTED
@@ -50,6 +50,15 @@ class MainMenu:
             self.artwork = pygame.transform.smoothscale(
                 image, (self.width, self.height)
             )
+
+        self.cached_background = (
+            self.artwork if self.artwork is not None
+            else self.cinematic.background
+        ).copy().convert()
+
+        self.cached_background.blit(
+            self.cinematic.shade, (0, 0)
+        )
 
         self.fade = pygame.Surface(display.get_size())
         self.fade.fill((0, 0, 0))
@@ -110,12 +119,7 @@ class MainMenu:
         if self.started is None:
             self.started = pygame.time.get_ticks()
 
-        if self.artwork is not None:
-            self.display.blit(self.artwork, (0, 0))
-        else:
-            self.display.blit(c.background, (0, 0))
-
-        self.display.blit(c.shade, (0, 0))
+        self.display.blit(self.cached_background, (0, 0))
 
         c.draw_particles()
 

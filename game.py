@@ -1,4 +1,4 @@
-﻿import asyncio
+import asyncio
 import sys
 from pathlib import Path
 
@@ -39,11 +39,7 @@ class Game:
         self.clock = pygame.time.Clock()
         self.font = pygame.font.Font(None, 26)
         self.card_font = pygame.font.Font(str(CARD_ASSETS / "AmaticSC-Bold.ttf"), 32)
-        self.audio = (
-            BackgroundAudio() 
-            if sys.platform != "emscripten" and pygame.mixer.get_init()
-            else None
-        )
+        self.audio = BackgroundAudio()
 
         self.manager = GameStateManager("main_menu")
         self.client = MultiplayerClient()
@@ -288,6 +284,13 @@ class Game:
             while True:
                 self.process_messages()
                 for event in pygame.event.get():
+                    if event.type in (
+                        pygame.MOUSEBUTTONDOWN,
+                        pygame.KEYDOWN,
+                        pygame.FINGERDOWN,
+                    ):
+                        self.audio.unlock()
+
                     if event.type == pygame.QUIT:
                         return
 
@@ -318,7 +321,7 @@ class Game:
                     self.label(self.error, 12, 7)
 
                 pygame.display.flip()
-                self.clock.tick(60)
+                self.clock.tick(30 if sys.platform == 'emscripten' else 60)
                 await asyncio.sleep(0)
         finally:
             pygame.quit()

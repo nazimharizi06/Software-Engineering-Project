@@ -1,4 +1,4 @@
-﻿import math
+import math
 import random
 import pygame
 
@@ -33,6 +33,8 @@ class Cinematic:
             ])
 
         self.title_cache = {}
+        self.shadow_cache = {}
+        self.label_cache = {}
         self.last_time = pygame.time.get_ticks()
 
         self.shade = pygame.Surface(
@@ -127,9 +129,12 @@ class Cinematic:
 
             self.title_cache[text] = gradient
 
-        shadow = self.title_font.render(
-            text, True, (5, 7, 10)
-        )
+        if text not in self.shadow_cache:
+            self.shadow_cache[text] = self.title_font.render(
+                text, True, (5, 7, 10)
+            ).convert_alpha()
+
+        shadow = self.shadow_cache[text]
 
         x, y = position
 
@@ -276,9 +281,12 @@ class Cinematic:
             name, rect.x + 52, rect.centery, GOLD
         )
 
-        image = self.button_font.render(
-            label, True, IVORY
-        )
+        if label not in self.label_cache:
+            self.label_cache[label] = self.button_font.render(
+                label, True, IVORY
+            ).convert_alpha()
+
+        image = self.label_cache[label]
 
         self.display.blit(
             image,

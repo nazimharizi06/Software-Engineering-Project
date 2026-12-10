@@ -1,4 +1,4 @@
-﻿import pygame
+import pygame
 
 MIDNIGHT = (16, 24, 34)
 SLATE = (51, 60, 64)
@@ -22,6 +22,20 @@ class Theme:
 
         self.background = pygame.Surface(display.get_size())
         self.build_background()
+        self._text_cache = {}
+
+    def render_text(self, text, font, color):
+        key = (font, str(text), tuple(color))
+
+        if key not in self._text_cache:
+            if len(self._text_cache) >= 256:
+                self._text_cache.clear()
+
+            self._text_cache[key] = font.render(
+                str(text), True, color
+            ).convert_alpha()
+
+        return self._text_cache[key]
 
     def build_background(self):
         for y in range(self.height):
@@ -50,12 +64,12 @@ class Theme:
 
     def text(self, text, position, font=None, color=IVORY):
         font = font or self.body
-        image = font.render(str(text), True, color)
+        image = self.render_text(text, font, color)
         self.display.blit(image, position)
 
     def centered(self, text, center, font=None, color=IVORY):
         font = font or self.body
-        image = font.render(str(text), True, color)
+        image = self.render_text(text, font, color)
         self.display.blit(image, image.get_rect(center=center))
 
     def draw_background(self):
