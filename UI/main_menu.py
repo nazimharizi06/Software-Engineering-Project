@@ -1,56 +1,60 @@
-
-from pathlib import Path
+﻿from pathlib import Path
 import pygame
+
+from UI.theme import Theme, MIDNIGHT, GOLD, IVORY, MUTED
 
 
 class MainMenu:
     def __init__(self, display, gameStateManager):
-        # Use the existing game window and state manager
         self.display = display
         self.gameStateManager = gameStateManager
         self.width, self.height = display.get_size()
+        self.theme = Theme(display)
 
-        # Locate the background image in the assets folder
-        project_folder = Path(__file__).resolve().parent.parent
-        image_path = project_folder / "assets" / "main_menu_background.png"
-
-        # Load the artwork and resize it to fit the window
-        background = pygame.image.load(str(image_path)).convert()
-        self.background = pygame.transform.smoothscale(
-            background, (self.width, self.height)
-        )
-
-        # Define clickable areas over the buttons in the artwork
         self.buttons = {
-            "play": pygame.Rect(490, 335, 330, 95),
-            "rules": pygame.Rect(515, 440, 290, 75),
-            "quit": pygame.Rect(515, 520, 290, 75)
+            "play": pygame.Rect(80, 350, 410, 58),
+            "rules": pygame.Rect(80, 420, 410, 58),
+            "quit": pygame.Rect(80, 490, 410, 58)
         }
 
-        # Scale the button positions to match the window size
-        scale_x = self.width / 1280
-        scale_y = self.height / 720
+        self.labels = {
+            "play": "MULTIPLAYER",
+            "rules": "HOW TO PLAY",
+            "quit": "EXIT GAME"
+        }
 
-        for name, rect in self.buttons.items():
-            self.buttons[name] = pygame.Rect(
-                round(rect.x * scale_x),
-                round(rect.y * scale_y),
-                round(rect.width * scale_x),
-                round(rect.height * scale_y)
+        self.animations = {
+            name: 0.0 for name in self.buttons
+        }
+
+        self.message = ""
+
+        self.artwork = None
+        path = (
+            Path(__file__).resolve().parent.parent
+            / "assets"
+            / "cinematic_campus.png"
+        )
+
+        if path.exists():
+            image = pygame.image.load(str(path)).convert()
+            self.artwork = pygame.transform.smoothscale(
+                image, (self.width, self.height)
             )
 
-        self.hovered_button = None
+        self.overlay = pygame.Surface(
+            (self.width, self.height), pygame.SRCALPHA
+        )
 
-    # Check mouse movement and button clicks
+        for x in range(self.width):
+            opacity = int(245 * max(0, 1 - x / 1050))
+            pygame.draw.line(
+                self.overlay,
+                (*MIDNIGHT, opacity),
+                (x, 0), (x, self.height)
+            )
+
     def handle_event(self, event):
-        if event.type == pygame.MOUSEMOTION:
-            self.hovered_button = None
-
-            for name, rect in self.buttons.items():
-                if rect.collidepoint(event.pos):
-                    self.hovered_button = name
-                    break
-
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             for name, rect in self.buttons.items():
                 if rect.collidepoint(event.pos):
@@ -58,42 +62,63 @@ class MainMenu:
 
         return True
 
-    # Handle each menu button
     def button_clicked(self, name):
+        self.message = ""
+
         if name == "play":
             self.gameStateManager.set_state("multiplayer_menu")
 
         elif name == "rules":
-            print("How To Play screen coming soon")
+            self.message = "How to Play guide coming soon."
 
         elif name == "quit":
             return False
 
         return True
 
-    # Draw the homepage every frame
     def run(self):
-        self.display.blit(self.background, (0, 0))
+        theme = self.theme
 
-        # Highlight whichever button the mouse is hovering over
-        if self.hovered_button is not None:
-            rect = self.buttons[self.hovered_button]
+        theme.draw_background()
 
-            highlight = pygame.Surface(rect.size, pygame.SRCALPHA)
-            highlight.fill((255, 210, 75, 35))
-            self.display.blit(highlight, rect.topleft)
+        if self.artwork:
+            self.display.blit(self.artwork, (0, 0))
+            self.display.blit(self.overlay, (0, 0))
 
-        # Change the cursor when hovering over a button
-        mouse_pos = pygame.mouse.get_pos()
-        over_button = any(
-            rect.collidepoint(mouse_pos)
-            for rect in self.buttons.values()
+        theme.text(
+            "A   C A M P U S   A D V E N T U R E",
+            (80, 75), theme.label, GOLD
         )
 
-        cursor = (
-            pygame.SYSTEM_CURSOR_HAND
-            if over_button
-            else pygame.SYSTEM_CURSOR_ARROW
+        pygame.draw.rect(
+            self.display, GOLD, (80, 112, 60, 3)
         )
 
-        pygame.mouse.set_cursor(cursor)
+        theme.text("CAMPUS", (74, 130), theme.title, IVORY)
+        theme.text("CAPERS", (74, 220), theme.title, IVORY)
+
+        mouse = pygame.mouse.get_pos()
+
+        for name, rect in self.buttons.items():
+            target = 1.0 if rect.collidepoint(mouse) else 0.0
+
+            self.animations[name] += (
+                target - self.animations[name]
+            ) * 0.16
+
+            theme.nav_button(
+                rect,
+                self.labels[name],
+                self.animations[name]
+            )
+
+        if self.message:
+            theme.text(
+                self.message, (80, 580),
+                theme.small, GOLD
+            )
+
+        theme.footer(
+            "EXPLORE  /  STRATEGIZE  /  SURVIVE",
+            "ONLINE MULTIPLAYER"
+        )

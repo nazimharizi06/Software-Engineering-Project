@@ -1,159 +1,130 @@
-import asyncio
+﻿import asyncio
 import pygame
+
+from UI.theme import Theme, GOLD, IVORY, MUTED, MIDNIGHT, BORDER
 
 
 class Lobby:
     def __init__(self, display, gameStateManager):
-        # Use the existing game window and state manager
         self.display = display
         self.gameStateManager = gameStateManager
-        self.width, self.height = display.get_size()
+        self.theme = Theme(display)
+        self.client = None
 
-        # Fonts for the lobby
-        self.title_font = pygame.font.Font(None, 75)
-        self.heading_font = pygame.font.Font(None, 48)
-        self.text_font = pygame.font.Font(None, 34)
-        self.small_font = pygame.font.Font(None, 27)
-
-        # Temporary lobby information until the server is connected
         self.party_code = "------"
-        self.players = ["Host"]
-        self.is_host = True
+        self.players = []
+        self.is_host = False
 
-        # Buttons at the bottom of the lobby
-        self.start_button = pygame.Rect(850, 590, 300, 70)
-        self.leave_button = pygame.Rect(130, 590, 250, 70)
+        self.start_button = pygame.Rect(850, 590, 350, 60)
+        self.leave_button = pygame.Rect(80, 590, 300, 60)
 
-    # Update lobby information when the server sends new data
     def update_lobby(self, party_code, players, is_host):
         self.party_code = party_code
         self.players = players
         self.is_host = is_host
 
-    # Handle button clicks
     def handle_event(self, event):
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
 
-        # Leave the current multiplayer party
             if self.leave_button.collidepoint(event.pos):
-                print("Leave Party clicked")
-
                 if self.client is not None:
                     asyncio.create_task(self.client.leave_party())
 
+                self.update_lobby("------", [], False)
                 self.gameStateManager.set_state("multiplayer_menu")
 
-            # Ask the server to start the game
             elif self.start_button.collidepoint(event.pos):
                 if self.is_host and self.client is not None:
                     asyncio.create_task(self.client.start_game())
 
         return True
 
-    # Draw the lobby every frame
     def run(self):
-        self.display.fill((18, 23, 37))
+        t = self.theme
+        t.draw_background()
 
-        # Decorative top bar
-        pygame.draw.rect(
-            self.display, (240, 180, 65), (0, 0, self.width, 12)
+        t.text("CAMPUS CAPERS  /  ONLINE OPERATIONS",
+               (80, 55), t.label, GOLD)
+
+        t.text("MISSION BRIEFING", (74, 90), t.heading, IVORY)
+
+        t.text("Assemble your crew before entering campus.",
+               (80, 155), t.small, MUTED)
+
+        t.panel(pygame.Rect(80, 205, 480, 350))
+        t.panel(pygame.Rect(590, 205, 610, 350))
+
+        t.text("PARTY ACCESS CODE", (110, 235), t.label, GOLD)
+
+        t.text(
+            self.party_code,
+            (105, 275), t.heading, IVORY
         )
 
-        # Lobby title
-        title = self.title_font.render(
-            "MISSION BRIEFING", True, (255, 200, 75)
-        )
-        self.display.blit(
-            title, title.get_rect(center=(self.width // 2, 85))
+        t.text("Share this code with your crew.",
+               (110, 345), t.small, MUTED)
+
+        pygame.draw.line(
+            self.display, BORDER,
+            (110, 390), (530, 390)
         )
 
-        # Party code section
-        pygame.draw.rect(
-            self.display,
-            (35, 43, 60),
-            (110, 155, 1060, 130),
-            border_radius=12
+        t.text("SESSION STATUS", (110, 415), t.label, GOLD)
+
+        status = (
+            "Connecting to server..."
+            if self.party_code == "------"
+            else "Party connected"
         )
 
-        code_label = self.text_font.render(
-            "PARTY CODE", True, (190, 195, 205)
-        )
-        self.display.blit(code_label, (145, 180))
+        t.text(status, (110, 450), t.body, IVORY)
 
-        code_text = self.heading_font.render(
-            self.party_code, True, (255, 200, 75)
-        )
-        self.display.blit(code_text, (145, 220))
-
-        # Player roster panel
-        pygame.draw.rect(
-            self.display,
-            (35, 43, 60),
-            (110, 320, 1060, 230),
-            border_radius=12
+        t.text(
+            f"{len(self.players)} / 6 players connected",
+            (110, 500), t.small, MUTED
         )
 
-        roster_title = self.heading_font.render(
-            "YOUR CREW", True, (255, 255, 255)
-        )
-        self.display.blit(roster_title, (145, 345))
+        t.text("CREW ROSTER", (620, 230), t.label, GOLD)
 
-        # Display each connected player
-        for index, player in enumerate(self.players):
-            player_text = self.text_font.render(
-                f"{index + 1}. {player}",
-                True,
-                (235, 235, 235)
-            )
-            self.display.blit(
-                player_text, (150, 410 + index * 42)
+        for i in range(6):
+            rect = pygame.Rect(620, 265 + i * 44, 550, 38)
+
+            pygame.draw.rect(
+                self.display, MIDNIGHT, rect, border_radius=3
             )
 
-        # Leave Party button
-        pygame.draw.rect(
-            self.display,
-            (150, 55, 60),
-            self.leave_button,
-            border_radius=10
-        )
+            occupied = i < len(self.players)
 
-        leave_text = self.text_font.render(
-            "LEAVE PARTY", True, (255, 255, 255)
-        )
-        self.display.blit(
-            leave_text,
-            leave_text.get_rect(center=self.leave_button.center)
-        )
+            color = GOLD if occupied else BORDER
 
-        # Only the host can start the game
-        start_color = (
-            (245, 190, 65) if self.is_host else (90, 90, 95)
-        )
+            pygame.draw.circle(
+                self.display, color,
+                (rect.x + 20, rect.centery), 5
+            )
 
-        pygame.draw.rect(
-            self.display,
-            start_color,
+            name = self.players[i] if occupied else "Open slot"
+
+            t.text(
+                f"{i + 1:02d}    {name}",
+                (rect.x + 40, rect.y + 9),
+                t.small,
+                IVORY if occupied else MUTED
+            )
+
+            if occupied:
+                t.text(
+                    "CONNECTED",
+                    (rect.right - 120, rect.y + 11),
+                    t.label, GOLD
+                )
+
+        t.button(self.leave_button, "LEAVE PARTY")
+
+        t.button(
             self.start_button,
-            border_radius=10
-        )
-
-        start_text = self.text_font.render(
             "START GAME" if self.is_host else "WAITING FOR HOST",
-            True,
-            (20, 25, 35) if self.is_host else (220, 220, 220)
-        )
-        self.display.blit(
-            start_text,
-            start_text.get_rect(center=self.start_button.center)
+            primary=True,
+            enabled=self.is_host
         )
 
-        # Status text
-        status = self.small_font.render(
-            "Waiting for players to join...",
-            True,
-            (175, 185, 200)
-        )
-        self.display.blit(
-            status,
-            status.get_rect(center=(self.width // 2, 690))
-        )
+        t.footer("CAMPUS CAPERS", "PRIVATE MULTIPLAYER SESSION")

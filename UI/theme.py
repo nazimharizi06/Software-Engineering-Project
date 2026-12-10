@@ -1,0 +1,129 @@
+﻿import pygame
+
+MIDNIGHT = (16, 24, 34)
+SLATE = (51, 60, 64)
+GOLD = (229, 186, 105)
+IVORY = (244, 242, 235)
+MUTED = (153, 164, 170)
+PANEL = (25, 35, 46)
+BORDER = (65, 77, 83)
+
+
+class Theme:
+    def __init__(self, display):
+        self.display = display
+        self.width, self.height = display.get_size()
+
+        self.title = pygame.font.Font(None, 112)
+        self.heading = pygame.font.Font(None, 64)
+        self.body = pygame.font.Font(None, 32)
+        self.small = pygame.font.Font(None, 24)
+        self.label = pygame.font.Font(None, 20)
+
+        self.background = pygame.Surface(display.get_size())
+        self.build_background()
+
+    def build_background(self):
+        for y in range(self.height):
+            t = y / self.height
+            color = (
+                int(25 - 9 * t),
+                int(37 - 13 * t),
+                int(48 - 14 * t)
+            )
+            pygame.draw.line(
+                self.background, color,
+                (0, y), (self.width, y)
+            )
+
+        for x in range(0, self.width, 80):
+            pygame.draw.line(
+                self.background, (29, 40, 49),
+                (x, 0), (x, self.height)
+            )
+
+        for y in range(0, self.height, 80):
+            pygame.draw.line(
+                self.background, (29, 40, 49),
+                (0, y), (self.width, y)
+            )
+
+    def text(self, text, position, font=None, color=IVORY):
+        font = font or self.body
+        image = font.render(str(text), True, color)
+        self.display.blit(image, position)
+
+    def centered(self, text, center, font=None, color=IVORY):
+        font = font or self.body
+        image = font.render(str(text), True, color)
+        self.display.blit(image, image.get_rect(center=center))
+
+    def draw_background(self):
+        self.display.blit(self.background, (0, 0))
+
+    def panel(self, rect):
+        pygame.draw.rect(self.display, PANEL, rect, border_radius=4)
+        pygame.draw.rect(self.display, BORDER, rect, 1, border_radius=4)
+
+    def button(self, rect, text, primary=False, enabled=True):
+        hovered = enabled and rect.collidepoint(pygame.mouse.get_pos())
+
+        if not enabled:
+            fill, color = SLATE, MUTED
+        elif primary:
+            fill = (245, 207, 137) if hovered else GOLD
+            color = MIDNIGHT
+        else:
+            fill = SLATE if hovered else PANEL
+            color = GOLD if hovered else IVORY
+
+        pygame.draw.rect(self.display, fill, rect, border_radius=4)
+
+        if not primary:
+            pygame.draw.rect(
+                self.display,
+                GOLD if hovered else BORDER,
+                rect, 1, border_radius=4
+            )
+
+        self.centered(text, rect.center, self.body, color)
+
+    def nav_button(self, rect, text, progress=0):
+        progress = max(0, min(1, progress))
+
+        if progress > 0.01:
+            highlight = pygame.Surface(rect.size, pygame.SRCALPHA)
+            highlight.fill((229, 186, 105, int(24 * progress)))
+            self.display.blit(highlight, rect.topleft)
+
+            pygame.draw.rect(
+                self.display, GOLD,
+                (rect.x, rect.y + 8, 3, rect.height - 16)
+            )
+
+        color = tuple(
+            int(a + (b - a) * progress)
+            for a, b in zip(IVORY, GOLD)
+        )
+
+        self.text(
+            text,
+            (rect.x + 18 + int(10 * progress), rect.y + 14),
+            self.body,
+            color
+        )
+
+    def footer(self, left="CAMPUS CAPERS", right="CAMPUS ADVENTURE"):
+        y = self.height - 48
+        pygame.draw.line(
+            self.display, BORDER,
+            (64, y), (self.width - 64, y)
+        )
+        self.text(left, (64, y + 15), self.label, MUTED)
+
+        image = self.label.render(right, True, MUTED)
+        self.display.blit(
+            image,
+            (self.width - 64 - image.get_width(), y + 15)
+        )
+
