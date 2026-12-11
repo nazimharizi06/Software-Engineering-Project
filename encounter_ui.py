@@ -222,10 +222,10 @@ class EncounterUI:
 
     def draw(self,screen):
         if not self.is_open:return
-        screen.fill((19,57,48))
+        screen.fill((20,47,43))
         w,h=screen.get_size(); scale=min(w/960,h/640)
         ox=(w-960*scale)/2; oy=(h-640*scale)/2
-        s=pygame.Surface((960,640)); s.fill((19,57,48))
+        s=pygame.Surface((960,640)); s.fill((20,47,43))
         tick=pygame.time.get_ticks()
         # Original animated felt pattern, inspired by retro card tables.
         for i in range(18):
@@ -233,37 +233,36 @@ class EncounterUI:
             for x in range(-40,1001,12):
                 y=i*43-50+18*math.sin(x*.009+i*.48+tick*.00045)
                 points.append((x,int(y)))
-            pygame.draw.lines(s,(25,72,59),False,points,9)
+            pygame.draw.lines(s,(28,59,52),False,points,9)
         if self._fonts is None:
-            self._fonts=tuple(pygame.font.SysFont('arial,helvetica,dejavusans',n,True) for n in (34,23,17,13))
+            self._fonts=tuple(pygame.font.SysFont('menlo,monaco,dejavusansmono',n,True) for n in (34,23,17,13))
         big,mid,small,tiny=self._fonts
         def text(msg,x,y,font=small,color=(245,248,255),center=False):
-            img=font.render(str(msg),True,(255,255,255))
+            outcome_colors = {
+                "EXAM ANSWERS SECURED!": (101,214,154),
+                "THE STARE WAS TOO POWERFUL!": (241,107,112)
+            }
+            img=font.render(str(msg),False,outcome_colors.get(str(msg),(244,239,223)))
             s.blit(img,(x-img.get_width()//2 if center else x,y))
         def panel(r,color,edge=(12,30,29)):
-            pygame.draw.rect(s,(10,27,25),r.move(0,6),border_radius=10)
+            pygame.draw.rect(s,(10,24,23),r.move(0,6),border_radius=10)
             pygame.draw.rect(s,edge,r,border_radius=10)
             pygame.draw.rect(s,color,r.inflate(-6,-6),border_radius=8)
         self._buttons={}
         def button(key,r,title,color,enabled=True):
-            panel(r,color if enabled else (65,76,73))
-            if title.startswith('[') and ']' in title:
-                shortcut, label = title.split(']',1)
-                text(label.strip(),r.centerx,r.y+7,small,(245,248,255),True)
-                text(shortcut+']',r.centerx,r.bottom-19,tiny,(245,248,255),True)
-            else:
-                text(title,r.centerx,r.y+13,small,(245,248,255),True)
+            panel(r,color if enabled else (69,84,81))
+            text(title,r.centerx,r.centery-small.get_height()//2,small,(244,239,223),True)
             if enabled:self._buttons[key]=r
-        panel(pygame.Rect(20,18,920,62),(34,42,47))
+        panel(pygame.Rect(20,18,920,62),(34,44,50))
         text('CAMPUS CAPERS / ENCOUNTER',40,33,mid,(117,232,218))
         text('ONE ATTEMPT',820,38,tiny,(245,248,255),True)
-        panel(pygame.Rect(20,96,225,505),(35,43,49))
+        panel(pygame.Rect(20,96,225,505),(34,44,50))
         text('SUCCESS PROBABILITY',132,116,small,(117,232,218),True)
         chance=max(0,min(100,(50 if self.action==EncounterAction.PERSUASION else 40)+(self.card_bonus if self.action==EncounterAction.THEFT or self.remote_submit is None else 0)))
-        panel(pygame.Rect(38,153,189,90),(38,104,164))
+        panel(pygame.Rect(38,153,189,90),(40,107,156))
         text(f'{chance}%',132,165,big,(245,248,255),True)
         text('SUCCESS CHANCE',132,211,tiny,(245,248,255),True)
-        panel(pygame.Rect(38,258,189,70),(163,62,65))
+        panel(pygame.Rect(38,258,189,70),(163,62,76))
         text(f'{self.card_bonus:+d}%',132,269,mid,(245,248,255),True)
         text('CARD BONUS',132,301,tiny,(245,248,255),True)
         text('PLAYER',132,353,tiny,(188,215,230),True)
@@ -271,25 +270,24 @@ class EncounterUI:
         text('REWARD',132,421,tiny,(188,215,230),True)
         text('EXAM ANSWER',132,442,small,(117,232,218),True)
         locked=self._result is not None or self.waiting
-        button('cards',pygame.Rect(38,526,189,49),'[C] CARDS',(112,77,155),not locked)
-        panel(pygame.Rect(262,96,678,250),(35,43,49))
+        button('cards',pygame.Rect(38,526,189,49),'CARDS',(112,82,143),not locked)
+        panel(pygame.Rect(262,96,678,250),(34,44,50))
         portrait=pygame.transform.scale(_portrait(self.npc,tick,self._result is not None),(440,227))
         s.blit(portrait,(274,107))
         text(self.npc.name.rstrip("0123456789").rstrip()[:18],821,145,mid,(117,232,218),True)
         text(("Kunsela" if self.npc.location.lower().startswith("kunsela") else self.npc.location)[:19],821,190,tiny,(188,215,230),True)
         text('FACE YOUR',821,250,tiny,(245,248,255),True)
         text('EXAM FATE',821,269,tiny,(245,248,255),True)
-        for key,action,x,title,odds,color,symbol in [('persuade',EncounterAction.PERSUASION,292,'PERSUADE','50% BASE',(45,107,165),'P'),('steal',EncounterAction.THEFT,505,'STEAL','40% BASE',(170,64,70),'S')]:
+        for key,action,x,title,odds,color,symbol in [('persuade',EncounterAction.PERSUASION,292,'PERSUADE','50% BASE',(40,107,156),'P'),('steal',EncounterAction.THEFT,505,'STEAL','40% BASE',(163,62,76),'S')]:
             selected=self.action==action
             r=pygame.Rect(x,360 if selected else 371,190,143)
-            panel(r,(241,226,189),GOLD if selected else (14,35,32))
+            panel(r,(229,214,181),(230,199,125) if selected else (14,35,32))
             pygame.draw.rect(s,color,r.inflate(-18,-18),border_radius=6)
-            text(title,r.centerx,r.y+43,mid,(245,248,255),True)
-            text('[1]' if key=='persuade' else '[2]',r.centerx,r.y+88,tiny,(245,248,255),True)
+            text(title,r.centerx,r.centery-mid.get_height()//2,mid,(245,248,255),True)
             if not locked:self._buttons[key]=r
-        button('attempt',pygame.Rect(723,385,199,55),'[ENTER] PLAY',(190,108,39),not locked)
-        button('close',pygame.Rect(723,451,199,49),'[ESC] RETURN',(57,99,88),self.remote_submit is None or self._result is not None)
-        panel(pygame.Rect(262,529,678,72),(35,43,49))
+        button('attempt',pygame.Rect(723,385,199,55),'PLAY',(183,123,50),not locked)
+        button('close',pygame.Rect(723,451,199,49),'RETURN',(69,84,81),self.remote_submit is None or self._result is not None)
+        panel(pygame.Rect(262,529,678,72),(34,44,50))
         text(self.message[:62],280,540,small,MINT if self._result and self._result.success else (117,232,218))
         text(self.details[:82],280,566,tiny,(245,248,255))
         text('CHOOSE AN ACTION CARD  /  PLAY TO RESOLVE',480,616,tiny,(245,248,255),True)

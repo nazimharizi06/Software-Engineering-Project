@@ -248,8 +248,8 @@ class BoardView:
             )
 
             if solid_color is None:
-                role, number = character.name.split()
-                label = f"{role[0]}{number}"
+                role = character.name.split()[0]
+                label = "TA" if role == "TA" else role[0]
                 image = self.small_font.render(
                     label, True, "black"
                 )

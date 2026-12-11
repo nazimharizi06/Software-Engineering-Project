@@ -305,7 +305,7 @@ class Game:
         pending = self.state["pending"]
         if pending:
             pygame.draw.rect(self.screen, "#182436", (285, 225, 710, 210), border_radius=12)
-            self.label(f"{self.world.players[pending['seat']].name} encountered {pending['npc']}.", 325, 260)
+            self.label(f"{self.world.players[pending['seat']].name} encountered {pending['npc'].rstrip('0123456789').rstrip()}.", 325, 260)
             self.label("Waiting for their choice...", 325, 325)
 
         if self.hand_open:

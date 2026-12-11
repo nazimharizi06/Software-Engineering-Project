@@ -130,7 +130,7 @@ class EncounterResolver:
         return EncounterResult(
             action, success, base, int(card_bonus), chance, roll, success,
             f"{ctx.player_name} {'obtained' if success else 'did not obtain'} exam answers "
-            f"from {ctx.target_name} using {action.value} (roll {roll}, needed <= {chance})."
+            f"from {ctx.target_name.rstrip('0123456789').rstrip()} using {action.value} (roll {roll}, needed <= {chance})."
         )
 
 
