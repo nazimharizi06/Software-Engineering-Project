@@ -5,7 +5,7 @@ from board import BUILDING_NAMES, ENTRANCES, EXITS, STAIRS
 PRESENTATION_NPC_MARKERS = {
     "Professor 1": "#234c9e",
     "TA 2": "#a12642",
-    "Professor 4": "#653b91",
+    "TA 5": "#653b91",
 }
 
 class BoardView:
