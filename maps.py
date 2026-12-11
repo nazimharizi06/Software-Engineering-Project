@@ -1,15 +1,9 @@
 import pygame
 from board import BUILDING_NAMES, ENTRANCES, EXITS, STAIRS
 
-# These NPCs use player-style markers for the presentation.
-PRESENTATION_NPC_MARKERS = {
-    "Professor 1": "#234c9e",
-    "TA 2": "#a12642",
-    "Professor 4": "#653b91",
-}
-
 class BoardView:
     def __init__(self, display, board):
+        self.player_colors = []
         self.display = display
         self.board = board
 
@@ -227,45 +221,32 @@ class BoardView:
 
         self.draw_boundaries()
 
+        player_fills = {
+            id(player): color
+            for player, color in zip(world.players, self.player_colors)
+        }
+
         for character, center, radius in self.character_layout(world):
-            is_player = any(
-                character is player
-                for player in world.players
-            )
+            fill = player_fills.get(id(character))
+            is_player = any(character is player for player in world.players)
 
-            solid_color = (
-                "black" if is_player else PRESENTATION_NPC_MARKERS.get(character.name)
-            )
-            pygame.draw.circle(
-                self.display,
-                solid_color or "white",
-                center,
-                radius,
-            )
-
-            pygame.draw.circle(
-                self.display, "black", center, radius, 1
-            )
-
-            if solid_color is None:
-                role, number = character.name.split()
-                label = f"{role[0]}{number}"
-                image = self.small_font.render(
-                    label, True, "black"
+            if is_player:
+                pygame.draw.circle(
+                    self.display, fill or "#374151", center, radius
                 )
+            else:
+                pygame.draw.circle(self.display, "white", center, radius)
 
-                self.display.blit(
-                    image,
-                    image.get_rect(center=center),
-                )
+                # Keep the existing role labels so players can tell NPCs apart.
+                role, _, number = character.name.partition(" ")
+                image = self.small_font.render(f"{role[0]}{number}", True, "black")
+                self.display.blit(image, image.get_rect(center=center))
+
+            pygame.draw.circle(self.display, "black", center, radius, 1)
 
             if selected and character is world.active_player:
                 pygame.draw.circle(
-                    self.display,
-                    "#f4db45",
-                    center,
-                    radius + 4,
-                    2,
+                    self.display, "#f4db45", center, radius + 4, 2
                 )
 
         hovered_id = self.tile_at(pygame.mouse.get_pos())

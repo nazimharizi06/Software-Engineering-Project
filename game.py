@@ -5,6 +5,7 @@ import pygame
 
 from background_audio import BackgroundAudio
 from character import Character
+from player_colors import PLAYER_COLORS
 from GameStateManager import GameStateManager
 from maps import BoardView
 from Multiplayer.client import MultiplayerClient
@@ -78,6 +79,21 @@ class Game:
         self.steal = pygame.Rect(530, 355, 180, 46)
         self.choose_card = pygame.Rect(735, 355, 225, 46)
         self.close_hand = pygame.Rect(925, 163, 135, 40)
+        
+        self.color_state = None
+
+        self.start_match_button = pygame.Rect(620, 600, 285, 42)
+        self.leave_game_button = pygame.Rect(935, 600, 285, 42)
+        
+        self.color_buttons = {}
+        for index, color in enumerate(PLAYER_COLORS):
+            row, column = divmod(index, 4)
+            self.color_buttons[color] = pygame.Rect(
+                90 + column * 218,
+                220 + row * 92,
+                198,
+                72
+            )
 
     @property
     def me(self):
@@ -86,6 +102,181 @@ class Game:
     @property
     def view(self):
         return self.views[self.me.stage_id]
+
+    def leave_game(self):
+        asyncio.create_task(self.client.leave_party())
+        
+    def color_click(self, pos):
+        # Allow anyone to leave color selection
+        if self.leave_game_button.collidepoint(pos):
+            self.leave_game()
+            return
+
+        if self.color_state is None:
+            return
+
+        roster = self.color_state["players"]
+        me = roster[self.color_state["you"]]
+
+        # Check whether every player has selected a color
+        everyone_ready = all(
+            player["color"] is not None
+            for player in roster
+        )
+
+        # Only the host can start the actual match
+        if self.start_match_button.collidepoint(pos):
+            if self.client.is_host and everyone_ready:
+                asyncio.create_task(self.client.start_game())
+            return
+
+        # Prevent a player from selecting multiple colors
+        if me["color"] is not None:
+            return
+
+        # Collect colors that have already been selected
+        taken = {
+            player["color"]
+            for player in roster
+            if player["color"] is not None
+        }
+
+        # Handle color selection
+        for color, rect in self.color_buttons.items():
+            if rect.collidepoint(pos) and color not in taken:
+                self.error = ""
+
+                asyncio.create_task(self.client.send({
+                    "type": "choose_color",
+                    "color": color,
+                }))
+
+                return
+            
+    def draw_color_picker(self):
+        self.screen.fill("#182436")
+
+        self.label("Choose your player color", 90, 95)
+
+        roster = self.color_state["players"]
+        seat = self.color_state["you"]
+        mine = roster[seat]["color"]
+
+        # Track which player owns each selected color
+        owners = {
+            player["color"]: index
+            for index, player in enumerate(roster)
+            if player["color"] is not None
+        }
+
+        # Check whether everyone has selected a color
+        everyone_ready = all(
+            player["color"] is not None
+            for player in roster
+        )
+
+        # Display selection instructions
+        if mine is None:
+            self.label("Select an available color.", 90, 145)
+        else:
+            self.label(f"Your color is {mine}.", 90, 145)
+
+        # Draw each available color
+        for color, rect in self.color_buttons.items():
+            owner = owners.get(color)
+
+            # Set button background based on availability
+            if owner is None:
+                background = "#304159"
+            elif owner == seat:
+                background = "#285943"
+            else:
+                background = "#272E3B"
+
+            pygame.draw.rect(
+                self.screen,
+                background,
+                rect,
+                border_radius=8
+            )
+
+            # Draw the colored player marker
+            pygame.draw.circle(
+                self.screen,
+                PLAYER_COLORS[color],
+                (rect.x + 25, rect.centery),
+                13
+            )
+
+            # Display color name
+            self.label(
+                color,
+                rect.x + 48,
+                rect.y + 10
+            )
+
+            # Display ownership status
+            if owner is None:
+                status = "Available"
+            elif owner == seat:
+                status = "Yours"
+            else:
+                status = f"Taken by P{owner + 1}"
+
+            self.label(
+                status,
+                rect.x + 48,
+                rect.y + 38
+            )
+
+        # Display party members and their selected colors
+        self.label("Party", 980, 175)
+
+        for index, player in enumerate(roster):
+            choice = player["color"] or "Choosing..."
+
+            self.label(
+                f"P{index + 1}: {choice}",
+                980,
+                220 + 40 * index
+            )
+
+        # Display number of ready players
+        ready_count = len(owners)
+
+        self.label(
+            f"Players Ready: {ready_count}/{len(roster)}",
+            90,
+            450
+        )
+
+        # Host controls
+        if self.client.is_host:
+            if everyone_ready:
+                self.button(
+                    self.start_match_button,
+                    "Start Game"
+                )
+            else:
+                self.label(
+                    "Waiting for all players...",
+                    620,
+                    610
+                )
+
+        # Guest waiting message
+        elif everyone_ready:
+            self.label(
+                "Waiting for host to start...",
+                620,
+                610
+            )
+
+        # Everyone can leave
+        self.button(
+            self.leave_game_button,
+            "Leave Game"
+        )
 
     def receive_match(self, message):
         if self.state and message["revision"] <= self.state["revision"]:
@@ -108,8 +299,18 @@ class Game:
     def process_messages(self):
         for message in self.client.process_messages():
             kind = message["type"]
-            if kind == "match_state":
+            #if kind == "match_state":
+            #    self.receive_match(message)
+            if kind == "color_state":
+                self.color_state = message
+                self.state = None
+                self.error = ""
+                self.manager.set_state("color_picker")
+
+            elif kind == "match_state":
+                self.color_state = None
                 self.receive_match(message)
+                
             elif kind == "party_update":
                 self.lobby.update_lobby(
                     message["code"], message["players"], self.client.is_host
@@ -122,13 +323,34 @@ class Game:
             elif kind == "match_ended":
                 self.state = None
                 self.error = message["message"]
+                self.color_state = None
+                self.selected = False
+                self.inspected = None
+                self.selected_card = None
+                self.hand_open = False
                 self.manager.set_state("lobby")
             elif kind in ("party_left", "disconnected"):
+                # Clear previous match information
                 self.state = None
+                self.color_state = None
+                self.selected = False
+                self.inspected = None
+                self.selected_card = None
+                self.hand_open = False
+
+                # Reset lobby information
                 self.join.waiting = False
+                self.join.code = ""
+                self.join.message = ""
                 self.lobby.update_lobby("------", [], False)
-                self.manager.set_state("multiplayer_menu")
-                self.error = "Disconnected from server." if kind == "disconnected" else ""
+
+                # Return to the create/join party screen
+                self.manager.set_state("main_menu")
+
+                if kind == "disconnected":
+                    self.error = "Disconnected from server."
+                else:
+                    self.error = ""
             elif kind == "error":
                 self.error = message["message"]
                 self.join.message = self.error
@@ -153,6 +375,10 @@ class Game:
             self.command("encounter_action", action=action, card=card)
 
     def level_click(self, pos):
+        if self.leave_game_button.collidepoint(pos):
+            self.leave_game()
+            return
+        
         pending = self.state["pending"]
         if self.hand_open:
             if self.close_hand.collidepoint(pos):
@@ -240,6 +466,9 @@ class Game:
 
     def draw_level(self):
         view = self.view
+        view.player_colors = [
+            PLAYER_COLORS[color] for color in self.state["colors"]
+        ]
         view.stats = self.state["stats"]
         visible = view.board.tiles_that_see(self.inspected) if self.inspected else set()
         view.draw(
@@ -277,6 +506,8 @@ class Game:
 
         if self.hand_open:
             self.draw_hand()
+            
+        self.button(self.leave_game_button, "Leave Game")
 
     async def run(self):
         try:
@@ -287,7 +518,10 @@ class Game:
                         return
 
                     state = self.manager.get_state()
-                    if state != "level":
+                    if state == "color_picker":
+                        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                            self.color_click(event.pos)
+                    elif state != "level":
                         if self.states[state].handle_event(event) is False:
                             return
                     elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
@@ -303,6 +537,8 @@ class Game:
                 state = self.manager.get_state()
                 if state == "level":
                     self.draw_level()
+                elif state == "color_picker":
+                    self.draw_color_picker()
                 else:
                     self.states[state].run()
 

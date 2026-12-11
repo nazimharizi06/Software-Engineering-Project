@@ -7,6 +7,7 @@ import string
 from websockets.asyncio.server import serve
 
 from match import Match
+from player_colors import PLAYER_COLORS
 
 # Store parties by their unique six-character codes
 parties = {}
@@ -61,54 +62,130 @@ async def broadcast_party(code):
         except Exception:
             pass
 
-async def broadcast_match(party):
-    # Freeze each message before yielding to another client's socket handler.
-    frames = [
-        (socket, json.dumps(party["match"].snapshot(seat)))
-        for socket, seat in party["seats"].items()
+async def broadcast_colors(party):
+    sockets = list(party["players"])
+    roster = [
+        {
+            "name": party["players"][socket]["name"],
+            "color": party["colors"].get(socket),
+        }
+        for socket in sockets
     ]
+    
+    await asyncio.gather(
+        *(
+            send_message(socket, {
+                "type": "color_state",
+                "you": seat,
+                "players": roster,
+            })
+            for seat, socket in enumerate(sockets)
+        ),
+        return_exceptions=True,
+    )
+    
+async def broadcast_match(party):
+    frames = []
+
+    for socket, seat in party["seats"].items():
+        state = party["match"].snapshot(seat)
+
+        # Maintain the original player colors throughout the match
+        state["colors"] = party["seat_colors"]
+
+        frames.append((socket, json.dumps(state)))
+
     await asyncio.gather(
         *(socket.send(frame) for socket, frame in frames),
         return_exceptions=True,
     )
-
-# Remove a player and update the remaining members
+    
 async def remove_player(websocket):
     code, party = find_party(websocket)
 
     if party is None:
         return
 
+    # Remove player from the party
     del party["players"][websocket]
-    
-    if party["started"]:
-        party["started"] = False
-        party.pop("match", None)
-        party.pop("seats", None)
-        remaining = list(party["players"])
-        await asyncio.gather(
-            *(
-                send_message(socket, {
-                    "type": "match_ended",
-                    "message": "A player left. The host can start a new match.",
-                })
-                for socket in remaining
-            ),
-            return_exceptions=True,
-        )
 
-    # Delete the party when everyone leaves
+    # Release their selected color
+    party["colors"].pop(websocket, None)
+
+    # Delete empty parties
     if not party["players"]:
         del parties[code]
         print(f"Party {code} closed")
         return
 
-    # Assign a new host if the previous host leaves
+    # Assign a new host if the original host leaves
     if party["host"] == websocket:
         party["host"] = next(iter(party["players"]))
 
+    phase = party["phase"]
+
+    # Remove the player from the active match
+    if phase == "playing":
+        seat = party["seats"].pop(websocket)
+        party["match"].leave_seat(seat)
+
+    # Update everyone's party information
     await broadcast_party(code)
 
+    # Refresh the appropriate screen
+    if phase == "colors" and party["phase"] == "colors":
+        await broadcast_colors(party)
+
+    elif phase == "playing" and party["phase"] == "playing":
+        await broadcast_match(party)
+
+# async def broadcast_match(party):
+#     # Freeze each message before yielding to another client's socket handler.
+#     frames = [
+#         (socket, json.dumps(party["match"].snapshot(seat)))
+#         for socket, seat in party["seats"].items()
+#     ]
+#     await asyncio.gather(
+#         *(socket.send(frame) for socket, frame in frames),
+#         return_exceptions=True,
+#     )
+
+# # Remove a player and update the remaining members
+# async def remove_player(websocket):
+#     code, party = find_party(websocket)
+
+#     if party is None:
+#         return
+
+#     del party["players"][websocket]
+    
+#     if party["started"]:
+#         party["started"] = False
+#         party.pop("match", None)
+#         party.pop("seats", None)
+#         remaining = list(party["players"])
+#         await asyncio.gather(
+#             *(
+#                 send_message(socket, {
+#                     "type": "match_ended",
+#                     "message": "A player left. The host can start a new match.",
+#                 })
+#                 for socket in remaining
+#             ),
+#             return_exceptions=True,
+#         )
+
+#     # Delete the party when everyone leaves
+#     if not party["players"]:
+#         del parties[code]
+#         print(f"Party {code} closed")
+#         return
+
+#     # Assign a new host if the previous host leaves
+#     if party["host"] == websocket:
+#         party["host"] = next(iter(party["players"]))
+
+#     await broadcast_party(code)
 
 # Handle messages from a connected player
 async def handle_player(websocket):
@@ -139,7 +216,8 @@ async def handle_player(websocket):
                 parties[code] = {
                     "players": {websocket: {"name": name}},
                     "host": websocket,
-                    "started": False
+                    "phase": "lobby",
+                    "colors": {},    
                 }
 
                 await send_message(websocket, {
@@ -164,8 +242,17 @@ async def handle_player(websocket):
                         "message": "Party not found"
                     })
                     continue
+                
 
-                if party["started"]:
+                # if party["started"]:
+                #     await send_message(websocket, {
+                #         "type": "error",
+                #         "message": "Game already started"
+                #     })
+                #     continue
+
+                
+                if party["phase"] != "lobby":
                     await send_message(websocket, {
                         "type": "error",
                         "message": "Game already started"
@@ -209,27 +296,97 @@ async def handle_player(websocket):
                 })
 
             elif action == "start_game":
-                code, party = find_party(websocket)
+                _, party = find_party(websocket)
+
                 if party is None or party["host"] != websocket:
                     await send_message(websocket, {
                         "type": "error",
-                        "message": "Only the party host can start.",
+                        "message": "Only the host can start the game.",
                     })
                     continue
 
-                if party["started"]:
+                if party["phase"] == "lobby":
+                    party["colors"].clear()
+                    party["phase"] = "colors"
+                    await broadcast_colors(party)
+                    continue
+
+                if party["phase"] != "colors":
                     continue
 
                 sockets = list(party["players"])
+                if any(socket not in party["colors"] for socket in sockets):
+                    await send_message(websocket, {
+                        "type": "error",
+                        "message": "Every player must choose a color first.",
+                    })
+                    continue
+
                 names = [party["players"][s]["name"] for s in sockets]
                 party["match"] = Match(names)
-                party["seats"] = {s: i for i, s in enumerate(sockets)}
-                party["started"] = True
+                party["seats"] = {
+                    socket: seat for seat, socket in enumerate(sockets)
+                }
+                party["seat_colors"] = [party["colors"][s] for s in sockets]
+                party["phase"] = "playing"
                 await broadcast_match(party)
+                
+            elif action == "choose_color":
+                _, party = find_party(websocket)
+
+                if party is None or party["phase"] != "colors":
+                    continue
+
+                color = message.get("color")
+
+                # Make sure the requested color exists
+                if not isinstance(color, str) or color not in PLAYER_COLORS:
+                    await send_message(websocket, {
+                        "type": "error",
+                        "message": "Invalid color selection."
+                    })
+                    continue
+
+                # Prevent players from selecting multiple colors
+                if websocket in party["colors"]:
+                    continue
+
+                # First come, first served
+                if color in party["colors"].values():
+                    await send_message(websocket, {
+                        "type": "error",
+                        "message": f"{color} is already taken."
+                    })
+                    continue
+
+                # Save the player's selection
+                party["colors"][websocket] = color
+
+                # Update everyone's color selection screen
+                await broadcast_colors(party)
+            
+            # elif action == "start_game":
+            #     code, party = find_party(websocket)
+            #     if party is None or party["host"] != websocket:
+            #         await send_message(websocket, {
+            #             "type": "error",
+            #             "message": "Only the party host can start.",
+            #         })
+            #         continue
+
+            #     if party["started"]:
+            #         continue
+
+            #     sockets = list(party["players"])
+            #     names = [party["players"][s]["name"] for s in sockets]
+            #     party["match"] = Match(names)
+            #     party["seats"] = {s: i for i, s in enumerate(sockets)}
+            #     party["started"] = True
+            #     await broadcast_match(party)
 
             elif action in ("move", "encounter_action"):
                 _, party = find_party(websocket)
-                if party is None or not party["started"]:
+                if party is None or party["phase"] != "playing":
                     await send_message(websocket, {
                         "type": "error",
                         "message": "Start a match first.",
