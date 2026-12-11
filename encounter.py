@@ -130,7 +130,7 @@ class EncounterResolver:
         return EncounterResult(
             action, success, base, int(card_bonus), chance, roll, success,
             f"{ctx.player_name} {'obtained' if success else 'did not obtain'} exam answers "
-            f"from {ctx.target_name} using {action.value} (roll {roll}, needed <= {chance})."
+            f"from {ctx.target_name.rstrip('0123456789').rstrip()} using {action.value} (roll {roll}, needed <= {chance})."
         )
 
 
@@ -188,3 +188,32 @@ def context_for_npc(player_name, player_location, npc, attempts_used=0):
     return build_context(player_name, player_location, npc.name, npc.location,
                          attempts_used=attempts_used, target_id=npc.npc_id)
 
+
+
+def npc_in_interaction_range(player, npc, boards, allow_adjacent=True):
+    """Map helper: same stage and tile, or one legal cardinal tile away.
+
+    Player/NPC may be teammates' Character/NPC objects (stage_id, tile_id).
+    Does not initiate an encounter, advance turns, or modify map state.
+    The map calls this helper after movement, then decides whether to open UI.
+    """
+    if player.stage_id != npc.stage_id:
+        return False
+    if player.tile_id == npc.tile_id:
+        return True
+    if not allow_adjacent:
+        return False
+    board = boards.get(player.stage_id)
+    if board is None:
+        return False
+    return bool(board.cardinal_connection(player.tile_id, npc.tile_id))
+
+
+def npc_from_map(npc):
+    """Adapt the team's Character/NPC to a stable encounter identity.
+
+    Stage IDs are used as locations, because the team's map uses 'campus'
+    and 'kunsela', not the demonstration location names.
+    """
+    role = 'TA' if 'ta' in npc.name.lower() else 'Professor'
+    return ProfessorTA(f'{npc.name}:{npc.stage_id}',npc.name,role,npc.stage_id)

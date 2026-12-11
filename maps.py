@@ -5,7 +5,7 @@ from board import BUILDING_NAMES, ENTRANCES, EXITS, STAIRS
 PRESENTATION_NPC_MARKERS = {
     "Professor 1": "#234c9e",
     "TA 2": "#a12642",
-    "Professor 4": "#653b91",
+    "TA 5": "#653b91",
 }
 
 class BoardView:
@@ -248,8 +248,8 @@ class BoardView:
             )
 
             if solid_color is None:
-                role, number = character.name.split()
-                label = f"{role[0]}{number}"
+                role = character.name.split()[0]
+                label = "TA" if role == "TA" else role[0]
                 image = self.small_font.render(
                     label, True, "black"
                 )

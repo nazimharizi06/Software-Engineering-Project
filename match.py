@@ -9,6 +9,7 @@ from encounter import (
     EncounterSession,
     EncounterTracker,
     build_context,
+    npc_in_interaction_range,
 )
 from world import World
 
@@ -49,6 +50,7 @@ class Match(World):
         self.contacts = self.current_contacts()
         self.queue = deque()
         self.pending = None
+        self.results = [None for _ in names]
         self.patrol_due = False
         self.revision = 0
         self.notice = "Select your player, then select an adjacent tile."
@@ -58,7 +60,7 @@ class Match(World):
             (seat, npc_index)
             for seat, player in enumerate(self.players)
             for npc_index, npc in enumerate(self.npcs)
-            if (player.stage_id, player.tile_id) == (npc.stage_id, npc.tile_id)
+            if player.tile_id != npc.tile_id and npc_in_interaction_range(player, npc, self.boards)
         }
 
     def collect_contacts(self):
@@ -78,19 +80,21 @@ class Match(World):
         while True:
             while self.queue:
                 seat, npc_index = self.queue.popleft()
+                if (seat, npc_index) not in self.current_contacts():
+                    continue
                 player = self.players[seat]
                 npc = self.npcs[npc_index]
 
                 # The board already uses stage-qualified tile IDs.
                 context = build_context(
                     player.name,
-                    player.tile_id,
+                    player.stage_id,
                     npc.name,
-                    npc.tile_id,
+                    npc.stage_id,
                     target_id=npc.name,
                 )
                 if self.session.start(context) is None:
-                    self.pending = {"seat": seat, "npc": npc.name}
+                    self.pending = {"seat": seat, "npc": npc.name, "stage": npc.stage_id}
                     return
 
             if self.patrol_due:
@@ -147,6 +151,10 @@ class Match(World):
             key = "Answers stolen" if action == EncounterAction.THEFT else "Answers given"
             stats[key] += 1
 
+        self.results[seat] = {**self.pending, "revision": self.revision + 1,
+                              "action": result.action.value, "success": result.success,
+                              "roll": result.roll, "chance": result.final_chance,
+                              "bonus": result.card_bonus}
         self.notice = result.message
         self.session.close()
         self.pending = None
@@ -183,6 +191,7 @@ class Match(World):
             "players": [position(p) for p in self.players],
             "npcs": [position(n) for n in self.npcs],
             "pending": self.pending,
+            "encounter_result": self.results[seat],
             "notice": self.notice,
             "hand": self.hands[seat],
             "stats": self.stats[seat],
