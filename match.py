@@ -108,6 +108,9 @@ class Match(World):
         
         self.departed.add(seat)
         
+        if seat == self.active_player_index:
+            self.moves_remaining = 0
+        
         self.discard.extend(self.hands[seat])
         self.hands[seat].clear()
         
@@ -140,6 +143,7 @@ class Match(World):
             and self.active_player_index == seat
         ):
             self.active_player_index = self.next_player(seat)
+            self.moves_remaining = 1
 
             self.tracker.begin_turn(
                 self.active_player.name
@@ -221,6 +225,7 @@ class Match(World):
 
             # Skip players who have left
             self.active_player_index = self.next_player(mover)
+            self.moves_remaining = 1
 
             # Begin the next connected player's turn
             self.tracker.begin_turn(self.active_player.name)

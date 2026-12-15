@@ -258,7 +258,15 @@ class EncounterUI:
         text('ONE ATTEMPT',820,38,tiny,(245,248,255),True)
         panel(pygame.Rect(20,96,225,505),(34,44,50))
         text('SUCCESS PROBABILITY',132,116,small,(117,232,218),True)
-        chance=max(0,min(100,(50 if self.action==EncounterAction.PERSUASION else 40)+(self.card_bonus if self.action==EncounterAction.THEFT or self.remote_submit is None else 0)))
+        base_chance = (
+            50 if self.action == EncounterAction.PERSUASION
+            else 40
+        )
+
+        chance = max(
+            0,
+            min(100, base_chance + self.card_bonus)
+        )
         panel(pygame.Rect(38,153,189,90),(40,107,156))
         text(f'{chance}%',132,165,big,(245,248,255),True)
         text('SUCCESS CHANCE',132,211,tiny,(245,248,255),True)
