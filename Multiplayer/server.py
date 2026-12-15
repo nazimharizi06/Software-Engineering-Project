@@ -227,7 +227,7 @@ async def handle_player(websocket):
                 party["started"] = True
                 await broadcast_match(party)
 
-            elif action in ("move", "encounter_action"):
+            elif action in ("move", "encounter_action","play_card"):
                 _, party = find_party(websocket)
                 if party is None or not party["started"]:
                     await send_message(websocket, {

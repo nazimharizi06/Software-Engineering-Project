@@ -23,10 +23,10 @@ from CardsMain.CardsMain.successCards import Success
 ROOT = Path(__file__).resolve().parent
 CARD_ASSETS = ROOT / "CardsMain" / "CardsMain" / "Assets"
 CARD_TYPES = {
-    "Movement": ("Mortenax.jpg", Movement),
-    "Location": ("Kafka.jpg", Location),
-    "Success": ("Firefly.jpg", Success),
-    "Failure": ("SilverWolf.jpg", Failure),
+    "Movement": ("MovementCard.png", Movement),
+    "Location": ("RoomCard.png", Location),
+    "Success": ("SuccessCard.png", Success),
+    "Failure": ("FailureCard.png", Failure),
 }
 
 
@@ -60,12 +60,16 @@ class Game:
             stage: BoardView(self.screen, board)
             for stage, board in self.world.boards.items()
         }
+        #load card art
         self.art = {
             kind: pygame.transform.smoothscale(
-                pygame.image.load(str(CARD_ASSETS / filename)).convert(), (120, 150)
+                pygame.image.load(str(CARD_ASSETS / filename)).convert_alpha(), (120, 150)
             )
             for kind, (filename, _) in CARD_TYPES.items()
         }
+        self.cardHover={}
+        self.hoveredCard=None
+
 
         self.state = None
         self.selected = False
@@ -143,33 +147,124 @@ class Game:
 
     def card_rects(self):
         count = len(self.state["hand"])
-        spacing = min(132, 720 // max(1, count - 1))
-        return [pygame.Rect(235 + i * spacing, 275, 120, 150) for i in range(count)]
+        cWidth = 120
+        cHeight = 150
+        startX = 235
+        endX = 1040
+        y = 275
 
+        #Card spacing
+        if count > 1:
+            spacing = min(132,(endX - startX - cWidth) / (count - 1))
+        else:
+            spacing = 132
+
+        mousePos = pygame.mouse.get_pos()
+
+        #Check current hovered card
+        hoveredCard = None
+
+        for i in range(count - 1, -1, -1):
+            rect = pygame.Rect(startX + i * spacing,y,cWidth,cHeight)
+
+            if rect.collidepoint(mousePos):
+                hoveredCard = i
+                break
+
+        self.hoveredCard = hoveredCard
+
+        cardRects = []
+
+        #Calculate hover
+        for i in range(count):
+
+            if i not in self.cardHover:
+                self.cardHover[i] = y
+
+            hoverAmt = y
+
+            if i == hoveredCard:
+                hoverAmt = y - 60
+
+            #Animate card movement
+            self.cardHover[i] += (
+                hoverAmt - self.cardHover[i]
+            ) * 0.2
+
+            rect = pygame.Rect(
+                startX + i * spacing,
+                int(self.cardHover[i]),
+                cWidth,
+                cHeight
+            )
+            cardRects.append(rect)
+
+        return cardRects
+
+    def playCard(self, index):
+        hand = self.state["hand"]
+
+        if index < 0 or index >= len(hand):
+            return
+
+        kind = hand[index][0]
+        pending = self.state["pending"]
+
+        #Handle card playing during encounters
+        if pending:
+            #Checks if player is playing success card during encounter
+            if pending["seat"] == self.state["you"]:
+                if kind != "Success":
+                    self.error = "Only Success cards can be selected here."
+                    return
+
+                self.selected_card = index
+                self.hand_open = False
+                return
+
+            #Checks if everyone else is playing a failure card during encounter
+            else:
+                if kind != "Failure":
+                    self.error = "Only Failure cards can be played during an encounter."
+                    return
+
+                self.command("play_card", card=index)
+                self.hand_open = False
+                return
+
+        #Return error if playing card out of turn
+        if self.state["active"] != self.state["you"]:
+            self.error = "It is not your turn."
+            return
+
+        #Return error if playing encounter cards out of encounter
+        if kind in ("Success", "Failure"):
+            self.error = "That card can only be used during an encounter."
+            return
+
+        self.command("play_card", card=index)
+        self.selected_card = None
+        self.hand_open = False
+    
     def choose_action(self, action):
         pending = self.state["pending"]
         if pending and pending["seat"] == self.state["you"]:
-            card = self.selected_card if action == "theft" else None
+            card = self.selected_card
             self.command("encounter_action", action=action, card=card)
-
+    
     def level_click(self, pos):
         pending = self.state["pending"]
         if self.hand_open:
             if self.close_hand.collidepoint(pos):
                 self.hand_open = False
                 return
+            #Handle card playing
             for i, rect in reversed(list(enumerate(self.card_rects()))):
                 if rect.collidepoint(pos):
-                    self.selected_card = i
-                    if (
-                        pending
-                        and pending["seat"] == self.state["you"]
-                        and self.state["hand"][i][0] == "Success"
-                    ):
-                        self.hand_open = False
+                    self.playCard(i)
                     break
             return
-
+        #Handle encounters menu
         if pending:
             if pending["seat"] == self.state["you"]:
                 if self.persuade.collidepoint(pos):
@@ -178,6 +273,9 @@ class Game:
                     self.choose_action("theft")
                 elif self.choose_card.collidepoint(pos):
                     self.selected_card = None
+                    self.hand_open = True
+            else:
+                if self.hand_button.collidepoint(pos):
                     self.hand_open = True
             return
 
@@ -212,6 +310,7 @@ class Game:
         pygame.draw.rect(self.screen, "#182436", panel, border_radius=12)
         self.label(f"{self.me.name} — hand", 230, 175)
         self.button(self.close_hand, "Back")
+       
 
         hand = self.state["hand"]
         if not hand:
@@ -219,24 +318,66 @@ class Game:
             return
 
         rects = self.card_rects()
-        mouse = pygame.mouse.get_pos()
-        hover = next(
-            (i for i in reversed(range(len(rects))) if rects[i].collidepoint(mouse)),
-            None,
-        )
+        cardDesc = "No card selected"
 
-        for i, ((kind, number), base) in enumerate(zip(hand, rects)):
-            rect = base.move(0, -18 if i == hover else 0)
-            self.screen.blit(self.art[kind], rect)
-            pygame.draw.rect(self.screen, "#1b2430", (rect.x, rect.bottom - 35, 120, 35))
-            title = self.card_font.render(f"{kind} {number + 1}", True, "white")
-            self.screen.blit(title, (rect.x + 4, rect.bottom - 35))
+        for i, card in enumerate(hand):
 
-        index = hover if hover is not None else self.selected_card
-        if index is not None:
-            kind, number = hand[index]
+            kind = card[0]
+            number = card[1]
+
+            rect = rects[i]
+
+            #Get card info
             data = CARD_TYPES[kind][1](number)
-            self.label(" | ".join(map(str, data)), 235, 455)
+
+            #Display card image
+            self.screen.blit(self.art[kind], rect)
+
+            #Get card description
+            if i == self.hoveredCard:
+                if kind == "Movement":
+                    cardDesc = "Allows the player to move " + str(data[1]) + " additonal space(s) in a single turn"
+
+                elif kind == "Location":
+                    cardDesc = "Brings the player to " + str(data[0]) + " and ends their turn."
+
+                elif kind == "Success":
+                    cardDesc = "Increase current encounter success rate by " + str(data[2]) + "%"
+
+                elif kind == "Failure":
+                    cardDesc = "Decreases current encounter success rate by " + str(data[2]) + "%"
+
+        
+        cardDescBox = pygame.Rect(230, 455, 350, 60)
+
+        pygame.draw.rect(self.screen,"white",cardDescBox)
+
+        pygame.draw.rect(self.screen,"black",cardDescBox,2)
+
+        #Display description text
+        words = cardDesc.split()
+        line = ""
+        textY = cardDescBox.y + 10
+
+        for word in words:
+            fullLine = line + word + " "
+
+            if self.font.size(fullLine)[0] > cardDescBox.width - 20:
+                text = self.font.render(line,True,"black")
+
+                self.screen.blit(text,(cardDescBox.x + 10, textY))
+
+                line = word + " "
+                textY += 25
+
+            else:
+                line = fullLine
+
+        #Display remaining text
+        if line:
+            text = self.font.render(line,True,"black")
+
+            self.screen.blit(text,(cardDescBox.x + 10, textY))
 
     def draw_level(self):
         view = self.view
@@ -273,7 +414,7 @@ class Game:
                 self.button(self.steal, "2  Steal")
                 self.button(self.choose_card, "Choose Success card")
             else:
-                self.label("Waiting for their choice...", 325, 325)
+                self.label("Waiting for their choice. Play a failure card to stop them", 325, 325)
 
         if self.hand_open:
             self.draw_hand()

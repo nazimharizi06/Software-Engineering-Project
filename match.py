@@ -3,6 +3,11 @@ import random
 
 from CardsMain.CardsMain.initializeDeck import initializeDeck
 from CardsMain.CardsMain.successCards import Success
+from CardsMain.CardsMain.movementCards import Movement
+from CardsMain.CardsMain.locationCards import Location
+from CardsMain.CardsMain.failureCards import Failure
+from board import tile_at
+
 from character import Character
 from encounter import (
     EncounterAction,
@@ -15,6 +20,22 @@ from world import World
 
 class Match(World):
     def __init__(self, names):
+        self.pending=None
+        self.moves_remaining = 1
+
+        self.success_card_used = False
+        self.failure_penalty = 0
+
+        self.location_destinations = {
+        "Kunsela Hall": ("kunsela_1", tile_at("kunsela_1", (1, 3))),
+        "Donovan Hall": ("donovan_1", tile_at("donovan_1", (5, 5))),
+        "Student Center": ("student_center_1", tile_at("student_center_1", (5, 2))),
+        "Cayan Library": ("library_1", tile_at("library_1", (3, 4))),
+        "Campus Center": ("campus_center_1", tile_at("campus_center_1", (5, 4))),
+        "Wildcat Field House": ("field_house_1", tile_at("field_house_1", (2, 4))),
+        }
+
+
         super().__init__()
         if not names:
             raise ValueError("A match needs at least one player.")
@@ -66,13 +87,30 @@ class Match(World):
         self.queue.extend(sorted(current - self.contacts))
         self.contacts = current
 
-    def finish_player_turn(self):
-        # World.move_player calls this only after accepting a legal move.
-        self.stats[self.active_player_index]["Tiles moved"] += 1
+    def move_player(self, player_index, target_id):
+        if player_index != self.active_player_index:
+            return False
+
+        if self.moves_remaining <= 0:
+            return False
+
+        player = self.players[player_index]
+
+        destination = self.legal_moves(player).get(target_id)
+
+        if destination is None:
+            return False
+
+        player.stage_id, player.tile_id = destination
+
+        self.moves_remaining -= 1
+        self.stats[player_index]["Tiles moved"] += 1
+
         self.notice = ""
         self.collect_contacts()
         self.patrol_due = True
         self.continue_turn()
+        return True
 
     def continue_turn(self):
         while True:
@@ -91,6 +129,8 @@ class Match(World):
                 )
                 if self.session.start(context) is None:
                     self.pending = {"seat": seat, "npc": npc.name}
+                    self.success_card_used = False
+                    self.failure_penalty = 0
                     return
 
             if self.patrol_due:
@@ -100,10 +140,15 @@ class Match(World):
                 self.collect_contacts()
                 continue
 
+            if self.moves_remaining > 0:
+                return
+
             mover = self.active_player_index
             self.draw_for(mover)
+
             self.turn_number += 1
             self.active_player_index = (mover + 1) % len(self.players)
+            self.moves_remaining = 1
             self.tracker.begin_turn(self.active_player.name)
             return
 
@@ -127,16 +172,27 @@ class Match(World):
 
         action = EncounterAction(action_name)
         bonus = 0
+
         if card_index is not None:
             hand = self.hands[seat]
+
             if type(card_index) is not int or not 0 <= card_index < len(hand):
                 raise ValueError("Choose a card from your hand.")
-            kind, number = hand[card_index]
-            if kind != "Success" or action != EncounterAction.THEFT:
-                raise ValueError("A Success card can be used when stealing.")
-            bonus = Success(number)[2]
 
+            kind, number = hand[card_index]
+
+            if kind != "Success":
+                raise ValueError("Only Success cards can be used in an encounter.")
+
+            if self.success_card_used:
+                raise ValueError("A Success card has already been used.")
+
+            bonus = Success(number)[2]
+            self.success_card_used = True
+
+        bonus -= self.failure_penalty
         result = self.session.attempt(action, card_bonus=bonus)
+
         if card_index is not None:
             self.discard.append(self.hands[seat].pop(card_index))
             self.stats[seat]["Cards played"] += 1
@@ -151,6 +207,76 @@ class Match(World):
         self.session.close()
         self.pending = None
         self.continue_turn()
+    
+    #Handle card actions
+    def play_card(self, seat, card_index):
+        if type(card_index) is not int:
+            raise ValueError("Invalid card selection.")
+
+        if not 0 <= card_index < len(self.hands[seat]):
+            raise ValueError("Choose a card from your hand.")
+
+        card = self.hands[seat][card_index]
+        kind, number = card
+
+        if kind == "Failure":
+            if self.pending is None:
+                raise ValueError("Failure cards require an active encounter.")
+
+            if self.pending["seat"] == seat:
+                raise ValueError("You cannot play a Failure card against yourself.")
+
+            self.failure_penalty += Failure(number)[2]
+
+            self.notice = (
+                f"{self.players[seat].name} played a Failure card. "
+                f"The encounter chance decreased by {Failure(number)[2]}%."
+            )
+
+        else:
+            if self.pending is not None:
+                raise ValueError("Only Failure cards can be played during another player's encounter.")
+
+            if seat != self.active_player_index:
+                raise ValueError("It is not your turn.")
+
+            if kind == "Movement":
+                amount = Movement(number)[1]
+                self.moves_remaining += amount
+                self.notice = (
+                    f"{self.players[seat].name} gained {amount} additional movement spaces."
+                )
+
+            elif kind == "Location":
+                building = Location(number)[0]
+
+                if building not in self.location_destinations:
+                    raise ValueError("That Location card has an invalid destination.")
+
+                stage, tile = self.location_destinations[building]
+
+                self.players[seat].stage_id = stage
+                self.players[seat].tile_id = tile
+
+                #End players turn
+                self.moves_remaining = 0
+                self.collect_contacts()
+                self.patrol_due = True
+
+                self.notice = f"{self.players[seat].name} traveled to {building}."
+
+            elif kind == "Success":
+                raise ValueError("Choose a Success card when selecting an encounter action.")
+
+            else:
+                raise ValueError("Unknown card type.")
+
+        #Remove card from players hand when played
+        self.discard.append(self.hands[seat].pop(card_index))
+        self.stats[seat]["Cards played"] += 1
+
+        if kind == "Location":
+            self.continue_turn()
 
     def apply(self, seat, message):
         # A delayed double-click must not become a second move, even in solo play.
@@ -165,6 +291,10 @@ class Match(World):
                 raise ValueError("That move is unavailable.")
         elif message["type"] == "encounter_action":
             self.attempt(seat, message.get("action"), message.get("card"))
+        elif message["type"] == "play_card":
+            card_index = message.get("card")
+            self.play_card(seat, card_index)
+
         else:
             raise ValueError("Unknown match action.")
 
