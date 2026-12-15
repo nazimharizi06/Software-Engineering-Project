@@ -1,21 +1,15 @@
-# Card description | room name
-    
-location=[
-    ["LDesc1","Room1"],
-    ["LDesc2","Room2"],
-    ["LDesc3","Room3"],
-    ["LDesc4","Room4"],
-    ["LDesc5","Room5"]
-    ]
-
+#Card description | room name    
+location = [
+    ["Kunsela Hall"],
+    ["Donovan Hall"],
+    ["Student Center"],
+    ["Cayan Library"],
+    ["Campus Center"],
+    ["Wildcat Field House"]
+]
 
 def Location(i):
     #cards to teleport a player to a specific room
-
-    
-
-    l=location[i]
-
-    return l
+    return location[i]
 
 
