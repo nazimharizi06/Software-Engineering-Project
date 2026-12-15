@@ -16,6 +16,8 @@ from UI.main_menu import MainMenu
 from UI.how_to_play import HowToPlay
 from UI.multiplayer_menu import MultiplayerMenu
 from world import World
+from encounter import npc_from_map, ProfessorTA
+from encounter_ui import EncounterUI
 
 from CardsMain.CardsMain.failureCards import Failure
 from CardsMain.CardsMain.locationCards import Location
@@ -75,6 +77,8 @@ class Game:
         self.hoveredCard=None
 
 
+        self.encounter_ui = EncounterUI(on_cards=self.open_encounter_cards)
+        self.result_revision = -1
         self.state = None
         self.selected = False
         self.inspected = None
@@ -285,6 +289,28 @@ class Game:
             "Leave Game"
         )
 
+    def open_encounter_cards(self, ui):
+        self.hand_open = True
+
+    def sync_encounter(self):
+        pending = self.state["pending"]
+        result = self.state.get("encounter_result")
+        data = pending if pending and pending["seat"] == self.state["you"] else None
+        if self.encounter_ui.last_result is not None:
+            return
+        if result and result["revision"] > self.result_revision:
+            data = result
+        if data is not None:
+            npc = next(n for n in self.world.npcs if n.name == data["npc"])
+            identity = npc_from_map(npc)
+            identity = ProfessorTA(identity.npc_id, identity.name, identity.role, data.get("stage", identity.location))
+            self.encounter_ui.open_remote(identity, self.me.name, self.choose_action)
+            if data is result:
+                self.result_revision = result["revision"]
+                self.encounter_ui.show_remote_result(result)
+        elif not self.encounter_ui.last_result:
+            self.encounter_ui.close()
+
     def receive_match(self, message):
         if self.state and message["revision"] <= self.state["revision"]:
             return
@@ -301,6 +327,7 @@ class Game:
         self.selected_card = None
         self.hand_open = False
         self.error = ""
+        self.sync_encounter()
         self.manager.set_state("level")
 
     def process_messages(self):
@@ -324,11 +351,15 @@ class Game:
                 )
             elif kind in ("party_created", "party_joined"):
                 self.state = None
+                self.encounter_ui.close()
+                self.result_revision = -1
                 self.join.waiting = False
                 self.error = ""
                 self.manager.set_state("lobby")
             elif kind == "match_ended":
                 self.state = None
+                self.encounter_ui.close()
+                self.result_revision = -1
                 self.error = message["message"]
                 self.color_state = None
                 self.selected = False
@@ -346,6 +377,8 @@ class Game:
                 self.hand_open = False
 
                 # Reset lobby information
+                self.encounter_ui.close()
+                self.result_revision = -1
                 self.join.waiting = False
                 self.join.code = ""
                 self.join.message = ""
@@ -359,6 +392,7 @@ class Game:
                 else:
                     self.error = ""
             elif kind == "error":
+                self.encounter_ui.waiting = False
                 self.error = message["message"]
                 self.join.message = self.error
                 self.join.waiting = False
@@ -491,6 +525,18 @@ class Game:
             for i, rect in reversed(list(enumerate(self.card_rects()))):
                 if rect.collidepoint(pos):
                     self.playCard(i)
+
+                    # Update the encounter probability display
+                    if (
+                        pending
+                        and pending["seat"] == self.state["you"]
+                        and self.state["hand"][i][0] == "Success"
+                        and self.selected_card == i
+                    ):
+                        card_number = self.state["hand"][i][1]
+                        bonus = Success(card_number)[2]
+
+                        self.encounter_ui.set_card_bonus(bonus)
                     break
             return
         #Handle encounters menu
@@ -609,6 +655,11 @@ class Game:
             self.screen.blit(text,(cardDescBox.x + 10, textY))
 
     def draw_level(self):
+        if self.encounter_ui.is_open:
+            self.encounter_ui.draw(self.screen)
+            if self.hand_open:
+                self.draw_hand()
+            return
         view = self.view
         view.player_colors = [
             PLAYER_COLORS[color] for color in self.state["colors"]
@@ -631,22 +682,9 @@ class Game:
 
         pending = self.state["pending"]
         if pending:
-            pygame.draw.rect(
-                self.screen, "#182436", (285, 225, 710, 210), border_radius=12
-            )
-            actor = self.world.players[pending["seat"]].name
-            self.label(f"{actor} encountered {pending['npc']}.", 325, 260)
-            if pending["seat"] == self.state["you"]:
-                index = self.selected_card
-                if index is not None and self.state["hand"][index][0] != "Success":
-                    self.selected_card = None
-                hint = "Success card selected." if self.selected_card is not None else ""
-                self.label(hint or "Choose how to obtain the answers.", 325, 307)
-                self.button(self.persuade, "1  Persuade")
-                self.button(self.steal, "2  Steal")
-                self.button(self.choose_card, "Choose Success card")
-            else:
-                self.label("Waiting for their choice. Play a failure card to stop them", 325, 325)
+            pygame.draw.rect(self.screen, "#182436", (285, 225, 710, 210), border_radius=12)
+            self.label(f"{self.world.players[pending['seat']].name} encountered {pending['npc'].rstrip('0123456789').rstrip()}.", 325, 260)
+            self.label("Waiting for their choice...", 325, 325)
 
         if self.hand_open:
             self.draw_hand()
@@ -675,6 +713,10 @@ class Game:
                     elif state != "level":
                         if self.states[state].handle_event(event) is False:
                             return
+                    elif self.encounter_ui.is_open and not self.hand_open:
+                        self.encounter_ui.handle_event(event)
+                        if not self.encounter_ui.is_open:
+                            self.sync_encounter()
                     elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                         self.level_click(event.pos)
                     elif event.type == pygame.KEYDOWN:

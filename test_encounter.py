@@ -71,7 +71,9 @@ def test_cooldown_blocks_second_attempt_until_next_turn():
     session.close()
     assert session.start(ctx) is Refusal.COOLDOWN
     tracker.begin_turn('Juan')
-    assert session.start(ctx) is None
+    assert session.start(ctx) is Refusal.ALREADY_REWARDED
+    other = build_context('Juan', 'Cayan Library', 'TA', 'Cayan Library')
+    assert session.start(other) is None
 
 
 def test_npc_identity_and_location():
